@@ -45,6 +45,8 @@ test("all filename extensions identify the same format",async()=>{
     assert.equal(f.downloadName("Мульт"),"Мульт.ppaaaaa");
     assert.equal(f.downloadName("Мульт",".2p5a"),"Мульт.2p5a");
     assert.equal(f.downloadName("Мульт",".tpfa"),"Мульт.tpfa");
+    assert.equal(f.downloadName("Мульт",".pp5a"),"Мульт.pp5a");
+    assert.equal(f.downloadName("Мульт",".ppfa"),"Мульт.ppfa");
     assert.throws(()=>f.downloadName("Мульт",".zip"));
     for (const extension of f.EXTENSIONS) {
         const file=new File([archive],f.downloadName("Мульт",extension));
