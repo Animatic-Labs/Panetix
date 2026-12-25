@@ -1,8 +1,7 @@
 /* Ppaaaaa format codec, shared with Panetix. See FORMAT.md. */
 (function (root) {
     "use strict";
-    const VERSION = "1.0.2";
-    const FORMAT = VERSION.split(".").slice(0, 2).join(".");
+    const FORMAT_VERSION = "1.0";
     const MiB = 1024 * 1024;
     const LIMITS = Object.freeze({archive: 256 * MiB, total: 256 * MiB,
         metadata: 256 * 1024, frame: 32 * MiB, preview: 8 * MiB, count: 5000,
@@ -29,14 +28,22 @@
         assert(parts.every(Number.isSafeInteger), "Некорректная версия");
         return parts;
     }
-    function checkCompatibility(format, program = VERSION) {
+    function checkCompatibility(format, program) {
         const [major, minor] = versionParts(format, 2);
-        const [pMajor, pMinor] = versionParts(program, 3);
+        const [pMajor, pMinor] = program === undefined
+            ? versionParts(FORMAT_VERSION, 2) : versionParts(program, 3);
         assert(major === pMajor && minor <= pMinor,
-            "Несовместимый формат файла " + format + ". Версия программы: " + program + ".");
+            "Несовместимый формат файла " + format + ". " + (program === undefined
+                ? "Поддерживаемый формат: " + FORMAT_VERSION : "Версия программы: " + program) + ".");
+    }
+    function checkProgram(program) {
+        const supported = versionParts(program, 3).slice(0, 2).join(".");
+        assert(supported === FORMAT_VERSION,
+            "Версия программы " + program + " не соответствует кодеку " + FORMAT_VERSION);
     }
     const frameName = i => "frames/" + String(i + 1).padStart(6, "0") + ".png";
-    function validateMetadata(m, program = VERSION) {
+    function validateMetadata(m, program) {
+        if (program !== undefined) checkProgram(program);
         assert(m && typeof m === "object" && !Array.isArray(m), "Некорректные метаданные");
         checkCompatibility(m.format_version, program);
         const integer = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
@@ -212,7 +219,7 @@
         assert(offset+dirSize+22 <= LIMITS.archive, "Мульт слишком большой");
         return new Blob([...parts,...directory,end],{type:"application/zip"});
     }
-    async function importFile(file, program = VERSION) {
+    async function importFile(file, program) {
         const zip = await readZip(file);
         const metadata = validateMetadata(JSON.parse(dec.decode(await zip.get("metadata.json"))),program);
         const expected = metadata.frame_count+1+Number(zip.entries.has("preview.gif"));
@@ -231,8 +238,12 @@
         }
         return {metadata,frames};
     }
-    async function exportFile(metadata, frames) {
-        const m = validateMetadata({...metadata,format_version:FORMAT,editor:{name:"Animate FX",version:VERSION},frame_count:frames.length});
+    async function exportFile(metadata, frames, editor) {
+        const m = validateMetadata({
+            ...metadata, format_version: FORMAT_VERSION,
+            editor: {name: editor?.name, version: editor?.version},
+            frame_count: frames.length
+        }, editor?.version);
         const entries = [["metadata.json",enc.encode(JSON.stringify(m))]];
         let total = entries[0][1].length;
         for (let i = 0; i < frames.length; i++) {
@@ -264,7 +275,7 @@
         a.href=url; a.download=name;
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
     }
-    const api = Object.freeze({VERSION,FORMAT,LIMITS,checkCompatibility,validateMetadata,importFile,exportFile,fromDataURL,toDataURL,EXTENSIONS,downloadName,download});
+    const api = Object.freeze({FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,importFile,exportFile,fromDataURL,toDataURL,EXTENSIONS,downloadName,download});
     root.PpaaaaaFormat = api;
     if (typeof module !== "undefined") module.exports = api;
 })(globalThis);

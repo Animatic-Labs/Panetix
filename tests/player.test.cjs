@@ -58,7 +58,8 @@ test("standalone playback loads both aliases, updates frames and pauses on scrub
     const archive=await format.exportFile({
         title:"Проба",description:"Текст",tags:[],fps:20,width:1,height:1,
         frame_backgrounds:["#000000","#ffffff"]
-    },[png,png]);
+    },[png,png],{name:"Test editor",version:format.FORMAT_VERSION + ".7"});
+    assert.equal($("panetix-file").accept,format.EXTENSIONS.join(","));
     for (const extension of format.EXTENSIONS) {
         await load(new File([archive],"test"+extension));
         assert.equal($("panetix-title").textContent,"Проба");

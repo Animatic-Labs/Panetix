@@ -1,4 +1,4 @@
-/* Panetix 1.0.4, shared by standalone and Ppaaaaa. */
+/* Panetix, shared by standalone and Ppaaaaa. */
 (() => {
     "use strict";
     const VERSION = "1.0.4";
@@ -75,6 +75,12 @@
         const button = document.getElementById("play-pause-btn");
         const counter = document.getElementById("frame-counter");
         const input = document.getElementById("panetix-file");
+        if (input) input.accept = PpaaaaaFormat.EXTENSIONS.join(",");
+        const version = document.getElementById("px-version");
+        if (version) {
+            version.textContent = VERSION;
+            document.title = "Panetix " + VERSION;
+        }
         const status = document.getElementById("panetix-status");
         const title = document.getElementById("panetix-title");
         const description = document.getElementById("panetix-description");
