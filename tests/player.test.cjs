@@ -6,7 +6,8 @@ const path = require("node:path");
 const format = require("../web/ppaaaaa.js");
 
 const source = fs.readFileSync(path.join(__dirname, "../web/player.js"), "utf8");
-const html = fs.readFileSync(path.join(__dirname, "../web/index.html"), "utf8");
+// Until the Django templates migrate, exercise their old player.js entry point.
+const html = fs.readFileSync(path.join(__dirname, "../web/template.js"), "utf8");
 const png = format.fromDataURL("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
 
 // Simulates event targets, clock and blob URLs, not rendering or a browser.

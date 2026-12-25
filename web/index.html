@@ -3,32 +3,19 @@
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Panetix</title>
 <link rel="icon" type="image/png" href="favicon.png">
-<link rel="stylesheet" href="vendor/bootstrap.min.css">
-<link rel="stylesheet" href="player.css">
+<style>body { margin: 0; padding: 1.5rem 1rem; background: #212529; }</style>
 </head>
-<body class="container py-4">
-<main class="panetix-player">
-    <h1 class="h3">Panetix <small class="text-muted" id="px-version"></small></h1>
-    <label for="panetix-file" class="form-label">Открыть мульт (.ppaaaaa / .2p5a / .tpfa / .pp5a / .ppfa)</label>
-    <input id="panetix-file" class="form-control mb-3" type="file" accept=".ppaaaaa,.2p5a,.tpfa,.pp5a,.ppfa">
-    <p id="panetix-status" role="status">Выберите файл. Он не отправляется в интернет.</p>
-    <div class="card shadow mb-3">
-        <div class="panetix-stage">
-            <img id="frame-display" alt="Кадр" class="card-img-top" hidden>
-            <span class="panetix-wheel" role="status" aria-label="Загрузка" hidden></span>
-        </div>
-        <div class="card-footer">
-            <div class="d-flex align-items-center gap-2 mb-2">
-                <span>Кадр</span><input type="range" id="frame-slider" class="form-range" min="0" max="0" value="0" disabled>
-                <span id="frame-counter">0 / 0</span>
-            </div>
-            <button id="play-pause-btn" class="btn btn-primary" disabled>▶️ Воспроизвести</button>
-        </div>
-    </div>
-    <h2 class="h4" id="panetix-title"></h2>
-    <p id="panetix-description"></p>
-</main>
+<body>
+<main><panetix-player></panetix-player></main>
 <script src="ppaaaaa.js"></script>
+<script src="template.js"></script>
 <script src="player.js"></script>
+<script src="panetix-player.js"></script>
+<script>
+    const player = document.querySelector("panetix-player");
+    document.title = "Panetix " + player.version;
+    player.autoplay = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    player.loop = true;
+</script>
 </body>
 </html>

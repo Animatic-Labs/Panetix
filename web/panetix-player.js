@@ -1,0 +1,331 @@
+(() => {
+    "use strict";
+    const {VERSION, check, fromFile, stream, failure, abort} = PanetixEngine;
+    const messages = {
+        INVALID_FILE:"Не удалось открыть файл.",
+        INVALID_SOURCE:"Неверные данные мульта.",
+        UNSUPPORTED_FORMAT:"Версия формата файла не поддерживается.",
+        LIMIT_EXCEEDED:"Превышен допустимый размер или лимит мульта.",
+        SOURCE_CHANGED:"Мульт изменился. Откройте его заново.",
+        FRAME_LOAD_FAILED:"Ошибка загрузки кадра.",
+        NO_SOURCE:"Откройте мульт.",
+        INVALID_INDEX:"Такого кадра нет.",
+        NOT_READY:"Проигрыватель ещё не подключён."
+    };
+    const flag = value => {
+        if (typeof value !== "boolean") throw new TypeError("Ожидается boolean");
+        return value;
+    };
+
+    class PanetixPlayer extends HTMLElement {
+        #listeners;
+        #source = null;
+        #stream;
+        #controls = true;
+        #autoplay = false;
+        #loop = false;
+        #playing = false;
+        #loading = false;
+        #buffering = false;
+        #current = -1;
+        #epoch = 0;
+        #clock = PanetixEngine.playback(this, index => {
+            if (!this.loading && !this.buffering && !this.#decoding)
+                this.#show(index, "play").catch(() => {});
+        }, () => {
+            this.#ended = true;
+            this.#halt();
+            this.#emit("ended", {index:this.#current});
+        });
+        #visible;
+        #decoding;
+        #ended = false;
+        #retry = null;
+        #info = "";
+        #ui;
+
+        constructor() {
+            super();
+            const root = this.attachShadow({mode:"open"});
+            PanetixTemplate(root);
+            const el = id => root.getElementById(id);
+            this.#ui = {
+                image:el("frame-display"), slider:el("frame-slider"), button:el("play-pause-btn"),
+                counter:el("frame-counter"), file:el("panetix-file"), status:el("panetix-status"),
+                title:el("panetix-title"), description:el("panetix-description"),
+                controls:el("controls"), wheel:root.querySelector(".panetix-wheel")
+            };
+            this.#ui.file.accept = PpaaaaaFormat.EXTENSIONS.join(",");
+            el("px-version").textContent = VERSION;
+            // Upgrade values assigned before customElements.define.
+            for (const key of ["controls","autoplay","loop","source"]) {
+                if (!Object.hasOwn(this, key)) continue;
+                const value = this[key];
+                delete this[key];
+                this[key] = value;
+            }
+        }
+
+        get version() { return VERSION; }
+        get apiVersion() { return "1.0"; }
+        get formatVersion() { return PpaaaaaFormat.FORMAT_VERSION; }
+        get ready() { return !!this.#listeners; }
+        get fps() { return this.#source?.fps ?? 0; }
+        get frameCount() { return this.#source?.frameCount ?? 0; }
+        get currentFrame() { return this.#current; }
+        get playing() { return this.#playing; }
+        get loading() { return this.#loading; }
+        get buffering() { return this.#buffering; }
+        get controls() { return this.#controls; }
+        set controls(value) {
+            this.#controls = flag(value);
+            this.#ui.controls.hidden = !value;
+        }
+        get autoplay() { return this.#autoplay; }
+        set autoplay(value) { this.#autoplay = flag(value); }
+        get loop() { return this.#loop; }
+        set loop(value) { this.#loop = flag(value); }
+        get source() { return this.#source; }
+        set source(value) {
+            if (value !== null) {
+                try { check(value); }
+                catch { throw new TypeError("Ожидается AnimationSource"); }
+            }
+            if (!this.ready) this.#source = value;
+            else if (value === null) this.unload();
+            else this.loadSource(value).catch(() => {});
+        }
+
+        connectedCallback() {
+            if (this.ready) return;
+            this.#listeners = new AbortController();
+            const options = {signal:this.#listeners.signal};
+            const {file, slider, button} = this.#ui;
+            file.addEventListener("change", () => {
+                const selected = file.files[0];
+                file.value = "";
+                if (selected) this.loadFile(selected).catch(() => {});
+            }, options);
+            slider.addEventListener("input", () => {
+                this.pause();
+                this.seek(Number(slider.value)).catch(() => {});
+            }, options);
+            button.addEventListener("click", () => {
+                if (this.playing) this.pause();
+                else this.play().catch(() => {});
+            }, options);
+            window.addEventListener("pagehide", event => {
+                if (event.persisted) this.pause();
+                else this.unload();
+            }, options);
+            if (this.#source) this.loadSource(this.#source).catch(() => {});
+            this.#emit("ready");
+        }
+
+        disconnectedCallback() {
+            this.#listeners?.abort();
+            this.#listeners = null;
+            this.#reset();
+        }
+
+        #emit(name, detail = {}) {
+            this.dispatchEvent(new CustomEvent("px-" + name, {detail, bubbles:true, composed:true}));
+        }
+
+        #report(code, operation) {
+            this.#ui.status.textContent = messages[code];
+            this.#emit("error", {code, operation});
+            return failure(code);
+        }
+
+        #require(operation, needsSource = false) {
+            if (!this.ready) throw this.#report("NOT_READY", operation);
+            if (needsSource && !this.#stream) throw this.#report("NO_SOURCE", operation);
+        }
+
+        #wait(loading, buffering) {
+            this.#loading = loading;
+            this.#ui.wheel.hidden = !(loading || buffering);
+            if (this.#buffering !== buffering) {
+                this.#buffering = buffering;
+                this.#emit("buffering", {buffering});
+            }
+        }
+
+        #invalidate() {
+            ++this.#epoch;
+            this.#clock.stop();
+            if (this.#decoding) URL.revokeObjectURL(this.#decoding);
+            this.#decoding = null;
+            this.#stream?.cancelExcept();
+        }
+
+        #reset() {
+            this.#invalidate();
+            this.#source = this.#stream = this.#retry = null;
+            this.#current = -1;
+            this.#info = "";
+            this.#playing = this.#ended = false;
+            const ui = this.#ui;
+            ui.image.hidden = true;
+            ui.image.removeAttribute("src");
+            if (this.#visible) URL.revokeObjectURL(this.#visible);
+            this.#visible = null;
+            ui.slider.max = ui.slider.value = "0";
+            ui.slider.disabled = ui.button.disabled = true;
+            ui.button.textContent = "▶ Воспроизвести";
+            ui.counter.textContent = "0 / 0";
+            ui.title.textContent = ui.description.textContent = "";
+            ui.status.textContent = "Выберите файл. Он не отправляется в интернет.";
+            this.#wait(false, false);
+        }
+
+        unload() {
+            this.#require("unload");
+            this.#reset();
+        }
+
+        loadSource(source) { return this.#open(source, false); }
+        loadFile(file) { return this.#open(file, true); }
+
+        async #open(input, local) {
+            const operation = local ? "loadFile" : "loadSource";
+            this.#require(operation);
+            this.#reset();
+            const epoch = this.#epoch;
+            const ui = this.#ui;
+            this.#wait(true, false);
+            ui.status.textContent = local ? "Проверка файла…" : "Загрузка…";
+            try {
+                const source = local ? await fromFile(input) : input;
+                if (epoch !== this.#epoch) throw abort();
+                check(source);
+                this.#source = source;
+                const frames = stream(source, local, () => {
+                    if (frames === this.#stream) {
+                        this.#reset();
+                        this.#report("SOURCE_CHANGED", "play");
+                    }
+                });
+                this.#stream = frames;
+                ui.slider.max = String(this.frameCount - 1);
+                ui.title.textContent = source.metadata?.title ?? "";
+                ui.description.textContent = source.metadata?.description ?? "";
+                this.#info = this.frameCount + " кадров · " + this.fps + " FPS · " +
+                    source.width + " × " + source.height + (local ? " · Формат " + this.formatVersion : "");
+                ui.status.textContent = this.#info;
+            } catch (error) {
+                if (epoch !== this.#epoch) throw abort();
+                this.#reset();
+                throw this.#report(Object.hasOwn(messages, error?.code) ? error.code : "INVALID_SOURCE", operation);
+            }
+            await this.#show(0, operation);
+            if (epoch !== this.#epoch) return;
+            if (this.playing) this.#startClock();
+            else if (this.autoplay) await this.play();
+        }
+
+        async #show(index, operation) {
+            const epoch = this.#epoch;
+            const ui = this.#ui;
+            const tick = operation === "play";
+            try {
+                this.#wait(!tick, tick && !this.#stream.cached(index));
+                if (epoch !== this.#epoch) throw abort();
+                const {image, background} = await this.#stream.read(index);
+                if (epoch !== this.#epoch) throw abort();
+                const frame = new Image();
+                this.#decoding = URL.createObjectURL(image);
+                frame.src = this.#decoding;
+                await frame.decode();
+                if (epoch !== this.#epoch) throw abort();
+                ui.image.style.backgroundColor = background;
+                ui.image.src = this.#decoding;
+                ui.image.hidden = false;
+                if (this.#visible) URL.revokeObjectURL(this.#visible);
+                this.#visible = this.#decoding;
+                this.#decoding = null;
+                this.#current = index;
+                if (ui.status.textContent !== this.#info) ui.status.textContent = this.#info;
+                if (this.#retry !== null) ui.button.textContent = "▶ Воспроизвести";
+                this.#retry = null;
+                this.#ended = false;
+                ui.slider.disabled = ui.button.disabled = false;
+                ui.slider.value = String(index);
+                ui.counter.textContent = (index + 1) + " / " + this.frameCount;
+                if (this.playing) this.#stream.prefetch(index, this.loop);
+                this.#wait(false, false);
+                if (epoch === this.#epoch) this.#emit("frame", {index});
+            } catch (error) {
+                if (epoch !== this.#epoch) throw abort();
+                const code = ["LIMIT_EXCEEDED","SOURCE_CHANGED"].includes(error?.code)
+                    ? error.code : "FRAME_LOAD_FAILED";
+                if (code === "SOURCE_CHANGED" || this.#current < 0) this.#reset();
+                else {
+                    this.#invalidate();
+                    this.#wait(false, false);
+                    this.pause();
+                    this.#retry = index;
+                    ui.button.textContent = "Повторить";
+                }
+                throw this.#report(code, operation);
+            }
+        }
+
+        #startClock() {
+            this.#clock.stop();
+            if (!this.playing) return;
+            this.#stream.prefetch(this.#current, this.loop);
+            this.#clock.start();
+        }
+
+        async play() {
+            this.#require("play", true);
+            if (this.playing) return;
+            if (this.#retry !== null || this.#ended) {
+                const frames = this.#stream;
+                await this.seek(this.#retry ?? 0);
+                if (frames !== this.#stream) throw abort();
+            }
+            this.#playing = true;
+            this.#ui.button.textContent = "⏸ Пауза";
+            if (!this.loading) this.#startClock();
+            this.#emit("play", {index:this.#current});
+        }
+
+        #halt() {
+            this.#clock.stop();
+            this.#playing = false;
+            this.#ui.button.textContent = "▶ Воспроизвести";
+        }
+
+        pause() {
+            this.#require("pause");
+            if (!this.playing) return;
+            this.#halt();
+            if (!this.loading) {
+                this.#invalidate();
+                this.#wait(false, false);
+            }
+            this.#emit("pause", {index:this.#current});
+        }
+
+        async seek(index) {
+            this.#require("seek", true);
+            if (!Number.isInteger(index) || index < 0 || index >= this.frameCount)
+                throw this.#report("INVALID_INDEX", "seek");
+            this.#invalidate();
+            const epoch = this.#epoch;
+            await this.#show(index, "seek");
+            if (epoch === this.#epoch) this.#startClock();
+        }
+
+        async stop() {
+            this.#require("stop", true);
+            this.pause();
+            await this.seek(0);
+        }
+    }
+
+    customElements.define("panetix-player", PanetixPlayer);
+})();
