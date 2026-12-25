@@ -253,7 +253,7 @@
             const r = new FileReader(); r.onload=()=>resolve(r.result); r.onerror=()=>reject(r.error); r.readAsDataURL(blob);
         });
     }
-    const EXTENSIONS = Object.freeze([".ppaaaaa", ".2p5a"]);
+    const EXTENSIONS = Object.freeze([".ppaaaaa", ".2p5a", ".tpfa"]);
     function downloadName(title, extension = EXTENSIONS[0]) {
         assert(EXTENSIONS.includes(extension), "Неподдерживаемое расширение файла");
         return (title.replace(/[\\/:*?"<>|\x00-\x1f]/g,"_").slice(0,100)||"cartoon")+extension;
