@@ -8,4 +8,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: python3 scripts/sync_format.py --check --locked
+      - run: python3 -m unittest discover -s tests -p "test_sync_format.py"
       - run: node --test tests/*.cjs
