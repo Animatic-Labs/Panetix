@@ -5,8 +5,10 @@ const PanetixTemplate = (() => {
     template.innerHTML = `
 <section class="panetix-player" data-bs-theme="dark">
     <h1 class="h3">Panetix <small class="text-muted" id="px-version"></small></h1>
-    <label for="panetix-file" class="form-label">Открыть мульт</label>
-    <input id="panetix-file" class="form-control mb-3" type="file">
+    <div id="file-picker">
+        <label for="panetix-file" class="form-label">Открыть мульт</label>
+        <input id="panetix-file" class="form-control mb-3" type="file">
+    </div>
     <p id="panetix-status" role="status">Выберите файл. Он не отправляется в интернет.</p>
     <div class="card shadow mb-3">
         <div class="panetix-stage">
@@ -23,8 +25,10 @@ const PanetixTemplate = (() => {
     </div>
     <h2 class="h4" id="panetix-title"></h2>
     <p id="panetix-description"></p>
-    <slot name="actions"></slot>
-    <slot name="statistics"></slot>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <slot name="actions"></slot>
+        <slot name="statistics"></slot>
+    </div>
 </section>`;
     return root => {
         for (const path of ["vendor/bootstrap.min.css", "player.css"]) {

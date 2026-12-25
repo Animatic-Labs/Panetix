@@ -53,7 +53,7 @@
                 image:el("frame-display"), slider:el("frame-slider"), button:el("play-pause-btn"),
                 counter:el("frame-counter"), file:el("panetix-file"), status:el("panetix-status"),
                 title:el("panetix-title"), description:el("panetix-description"),
-                controls:el("controls"), wheel:root.querySelector(".panetix-wheel")
+                controls:el("controls"), picker:el("file-picker"), wheel:root.querySelector(".panetix-wheel")
             };
             this.#ui.file.accept = PpaaaaaFormat.EXTENSIONS.join(",");
             el("px-version").textContent = VERSION;
@@ -168,6 +168,7 @@
             this.#playing = this.#ended = false;
             const ui = this.#ui;
             ui.image.hidden = true;
+            ui.picker.hidden = false;
             ui.image.removeAttribute("src");
             if (this.#visible) URL.revokeObjectURL(this.#visible);
             this.#visible = null;
@@ -195,6 +196,7 @@
             const epoch = this.#epoch;
             const ui = this.#ui;
             this.#wait(true, false);
+            ui.picker.hidden = !local;
             ui.status.textContent = local ? "Проверка файла…" : "Загрузка…";
             try {
                 const source = local ? await fromFile(input) : input;
