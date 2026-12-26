@@ -81,7 +81,7 @@
             reader.releaseLock();
         }
     }
-    async function validatePNG(bytes, width, height) {
+    async function validatePNG(bytes, width, height, accept) {
         assert(bytes.length >= 45 && bytes.length <= LIMITS.frame, "Недопустимый размер PNG");
         const d = view(bytes);
         assert(d.getUint32(0) === 0x89504e47 && d.getUint32(4) === 0x0d0a1a0a, "Кадр не является PNG");
@@ -137,8 +137,14 @@
         // Browser decoder additionally checks the image as it will be displayed.
         if (typeof createImageBitmap === "function") {
             const bitmap = await createImageBitmap(new Blob([bytes], {type:"image/png"}));
-            try { assert(bitmap.width === width && bitmap.height === height, "Неверный размер PNG"); }
-            finally { bitmap.close(); }
+            // Only an explicit synchronous transfer gives the caller ownership.
+            let taken = false;
+            try {
+                assert(bitmap.width === width && bitmap.height === height, "Неверный размер PNG");
+                taken = accept?.(bitmap) === true;
+            } finally {
+                if (!taken) bitmap.close();
+            }
         }
     }
     function allowedName(name) {
@@ -219,7 +225,11 @@
         assert(offset+dirSize+22 <= LIMITS.archive, "Мульт слишком большой");
         return new Blob([...parts,...directory,end],{type:"application/zip"});
     }
-    async function importFile(file, program) {
+    async function validateFrame(blob, width, height, accept) {
+        assert(blob instanceof Blob && blob.type === "image/png" && blob.size <= LIMITS.frame, "Неверный PNG");
+        await validatePNG(new Uint8Array(await blob.arrayBuffer()), width, height, accept);
+    }
+    async function importFile(file, program, accept) {
         const zip = await readZip(file);
         const metadata = validateMetadata(JSON.parse(dec.decode(await zip.get("metadata.json"))),program);
         const expected = metadata.frame_count+1+Number(zip.entries.has("preview.gif"));
@@ -227,8 +237,9 @@
         const frames = [];
         for (let i = 0; i < metadata.frame_count; i++) {
             const raw = await zip.get(frameName(i));
-            await validatePNG(raw,metadata.width,metadata.height);
-            frames.push(new Blob([raw],{type:"image/png"}));
+            const blob = new Blob([raw],{type:"image/png"});
+            await validatePNG(raw,metadata.width,metadata.height, bitmap => accept?.(bitmap, blob, i));
+            frames.push(blob);
         }
         if (zip.entries.has("preview.gif")) {
             const raw = await zip.get("preview.gif");
@@ -275,7 +286,7 @@
         a.href=url; a.download=name;
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
     }
-    const api = Object.freeze({FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,importFile,exportFile,fromDataURL,toDataURL,EXTENSIONS,downloadName,download});
+    const api = Object.freeze({FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,validateFrame,importFile,exportFile,fromDataURL,toDataURL,EXTENSIONS,downloadName,download});
     root.PpaaaaaFormat = api;
     if (typeof module !== "undefined") module.exports = api;
 })(globalThis);

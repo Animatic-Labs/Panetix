@@ -136,3 +136,25 @@ test("optional preview validated but not decoded",async()=>{
     await f.importFile(new Blob([zip([...files(),["preview.gif",gif]])]));
     await assert.rejects(f.importFile(new Blob([zip([...files(),["preview.gif","wrong"]])])),/GIF/);
 });
+
+test("checked PNG stays owned by the codec unless explicitly taken", async t => {
+    const closed = [];
+    const previous = globalThis.createImageBitmap;
+    t.after(() => {
+        if (previous) globalThis.createImageBitmap = previous;
+        else delete globalThis.createImageBitmap;
+    });
+    globalThis.createImageBitmap = async () => ({
+        width:1, height:1, close() { closed.push(this); }
+    });
+    let first;
+    const archive = await f.importFile(new Blob([zip(files())]), undefined, (bitmap, blob, i) => {
+        if (i === 0) first = {bitmap,blob};
+        return i === 0;
+    });
+    assert.equal(first.blob, archive.frames[0]);
+    assert.equal(closed.length, 1);
+    first.bitmap.close();
+    await assert.rejects(f.validateFrame(first.blob,1,1,() => { throw Error("cancel"); }));
+    assert.equal(closed.length, 3);
+});
