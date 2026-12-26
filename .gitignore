@@ -4,3 +4,5 @@
 *.pp5a
 *.ppfa
 node_modules/
+__pycache__/
+*.pyc
