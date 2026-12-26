@@ -84,7 +84,7 @@ async function openPublished(player, info, getFrame) {
 }
 ```
 
-Адаптер передаёт signal, проверяет адрес того же сайта, статус, тип, размер и фон из `X-Frame-Background`. Для запросов использует index и version конкретного мульта. HTTP 409 даёт `SOURCE_CHANGED`. Django отвечает за права, просмотры, GIF и скачивание.
+В рабочих исходниках Ппааааа общий для PX и AFX модуль `animation-source.js` передаёт signal, проверяет адрес того же сайта, статус, тип, размер, заголовок PNG, фон `X-Frame-Background` и ревизию `X-Frame-Version`. PX запрашивает кадр с index, version и purpose=view. HTTP 409 или несовпадение ревизии даёт `SOURCE_CHANGED`. Django отвечает за права, просмотры, GIF и скачивание.
 
 ## Ограничения и проверка реализации
 
