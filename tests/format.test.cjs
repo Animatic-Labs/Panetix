@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const {deflateRawSync} = require("node:zlib");
 const f = require("../web/ppaaaaa.js");
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
-const meta = {format_version:"1.0",editor:{name:"Animate FX",version:"1.0.2"},
+const meta = {format_version:"1.0",editor:{name:"Test editor",version:"1.0.37"},
     title:"Тест",description:"<script>",tags:["кот"],fps:12,width:1,height:1,
     frame_count:2,frame_backgrounds:["#000000","#ffffff"]};
 const input = () => [new Blob([png]),new Blob([png])];
@@ -36,14 +36,17 @@ function zip(entries,method=8) {
 }
 const files = (m=meta) => [["metadata.json",JSON.stringify(m)],["frames/000001.png",png],["frames/000002.png",png]];
 test("round trip preserves frames and metadata",async()=>{
-    const result=await f.importFile(await f.exportFile(meta,input()));
+    const result=await f.importFile(await f.exportFile(meta,input(),meta.editor));
     assert.deepEqual(result.metadata,meta);
     assert.deepEqual(Buffer.from(await result.frames[0].arrayBuffer()),png);
 });
-test("both filename extensions identify the same format",async()=>{
-    const archive=await f.exportFile(meta,input());
+test("all filename extensions identify the same format",async()=>{
+    const archive=await f.exportFile(meta,input(),meta.editor);
     assert.equal(f.downloadName("Мульт"),"Мульт.ppaaaaa");
     assert.equal(f.downloadName("Мульт",".2p5a"),"Мульт.2p5a");
+    assert.equal(f.downloadName("Мульт",".tpfa"),"Мульт.tpfa");
+    assert.equal(f.downloadName("Мульт",".pp5a"),"Мульт.pp5a");
+    assert.equal(f.downloadName("Мульт",".ppfa"),"Мульт.ppfa");
     assert.throws(()=>f.downloadName("Мульт",".zip"));
     for (const extension of f.EXTENSIONS) {
         const file=new File([archive],f.downloadName("Мульт",extension));
@@ -66,7 +69,27 @@ test("version matrix",()=>{
     for(const m of ["1","1.0.0","01.0","1.-1",null]) assert.throws(()=>f.checkCompatibility(m));
 });
 test("version mismatch rejected before decoding", async()=>{
-    await assert.rejects(f.importFile(new Blob([zip(files({...meta,format_version:"1.1",editor:{name:"Animate FX",version:"1.1.0"}}))])),/1\.1.*1\.0\.2/);
+    const newer=new Blob([zip(files({...meta,format_version:"1.1",editor:{name:"Test",version:"1.1.0"}}))]);
+    await assert.rejects(f.importFile(newer,"1.0.81"),/1\.1.*1\.0\.81/);
+    await assert.rejects(f.importFile(newer),/1\.1.*1\.0/);
+    await assert.rejects(f.importFile(newer,"1.1.0"),/кодеку/);
+});
+test("the codec owns only the format and the caller supplies the writer", async()=>{
+    assert.equal(f.FORMAT_VERSION,"1.0");
+    assert.equal("VERSION" in f,false);
+    await assert.rejects(f.exportFile(meta,input()));
+    for (const version of ["1.0","1.0.01","1.1.0","2.0.0",null,undefined]) {
+        const editor={name:"Test",version};
+        await assert.rejects(f.exportFile(meta,input(),editor));
+        await assert.rejects(f.importFile(new Blob([zip(files({...meta,editor}))])));
+    }
+    for (const version of ["1.0.0","1.0.99"]) {
+        const editor={name:"Other writer",version};
+        const archive=await f.exportFile(meta,input(),editor);
+        const result=await f.importFile(archive,"1.0.5");
+        assert.deepEqual(result.metadata.editor,editor);
+        assert.equal(result.metadata.format_version,"1.0");
+    }
 });
 test("metadata bounds",()=>{
     for(const bad of [{fps:0},{fps:31},{fps:1.5},{width:3001},{height:2001},{frame_count:5001},
@@ -106,7 +129,7 @@ test("reject non-PNG, bad PNG CRC, mismatched dimensions",async()=>{
         const entries=files();entries[1][1]=b;
         await assert.rejects(f.importFile(new Blob([zip(entries)])));
     }
-    await assert.rejects(f.exportFile({...meta,width:2},input()),/Размер PNG/);
+    await assert.rejects(f.exportFile({...meta,width:2},input(),meta.editor),/Размер PNG/);
 });
 test("optional preview validated but not decoded",async()=>{
     const gif=Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","base64");

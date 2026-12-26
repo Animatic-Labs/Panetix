@@ -22,3 +22,16 @@
 @media (prefers-reduced-motion:reduce) {
     .panetix-wheel:not([hidden]) { animation:none; }
 }
+:host {display:block; min-width:0;}
+:host([hidden]) {display:none;}
+:host .panetix-player {
+    color:var(--bs-body-color);
+    background:var(--bs-body-bg);
+    font:normal 1rem/1.5 var(--bs-font-sans-serif, system-ui, sans-serif);
+    text-align:start;
+    overflow-wrap:anywhere;
+}
+:host #play-pause-btn {
+    --bs-btn-bg:var(--px-accent-color, #0d6efd);
+    --bs-btn-border-color:var(--px-accent-color, #0d6efd);
+}

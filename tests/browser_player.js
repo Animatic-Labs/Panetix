@@ -1,0 +1,123 @@
+async () => {
+    const assert = (ok, message) => { if (!ok) throw new Error(message); };
+    const rejects = async (promise, code) => {
+        try { await promise; } catch (e) {
+            assert(e.name === code || e.code === code, String(e) + " expected " + code);
+            return;
+        }
+        throw new Error("Missing " + code);
+    };
+    const one = document.querySelector("panetix-player");
+    document.body.append(early);
+    assert(early.ready && !early.controls && early.loop, "pre-registration properties");
+    early.remove();
+    const two = document.createElement("panetix-player");
+    const root = one.shadowRoot;
+    const image = root.querySelector("img");
+    const file = root.querySelector("input[type=file]");
+    const live = new Set();
+    const create = URL.createObjectURL.bind(URL), revoke = URL.revokeObjectURL.bind(URL);
+    URL.createObjectURL = blob => { const url = create(blob); live.add(url); return url; };
+    URL.revokeObjectURL = url => { live.delete(url); revoke(url); };
+    assert(!document.getElementById("frame-display") && root.mode === "open", "shadow");
+    assert(one.apiVersion === "1.0" && one.formatVersion === "1.0", "version");
+    assert(getComputedStyle(root.querySelector("button")).display !== "none", "external styles");
+    assert(getComputedStyle(root.querySelector(".panetix-wheel")).animationName === "none", "motion");
+    assert(!two.ready && two.controls && !two.autoplay && !two.loop, "defaults");
+    await rejects(two.play(), "NOT_READY");
+    const png = PpaaaaaFormat.fromDataURL("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+    const blob = new Blob([png], {type:"image/png"});
+    const frame = {image:blob, background:"#ffffff"};
+    const src = {width:1, height:1, frameCount:2, fps:20, async getFrame() { return frame; }};
+    const archive = await PpaaaaaFormat.exportFile({
+        title:"<b>Мульт</b>", description:"Текст", tags:[], fps:20, width:1, height:1,
+        frame_backgrounds:["#000000","#ffffff"]
+    }, [blob,blob], {name:"Test", version:"1.0.0"});
+    const once = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, {once:true}));
+    for (const ext of PpaaaaaFormat.EXTENSIONS) {
+        const dt = new DataTransfer();
+        dt.items.add(new File([archive], "test" + ext));
+        file.files = dt.files;
+        const shown = once(one, "px-frame");
+        file.dispatchEvent(new Event("change"));
+        const event = await shown;
+        assert(event.composed && event.bubbles && !event.cancelable, "event");
+        assert(one.currentFrame === 0 && one.frameCount === 2 && !one.playing, ext);
+        assert(root.getElementById("panetix-title").textContent === "<b>Мульт</b>", "safe title");
+        assert(image.style.backgroundColor === "rgb(0, 0, 0)" && !image.hidden, "background");
+        await one.seek(1);
+        assert(image.style.backgroundColor === "rgb(255, 255, 255)", "seek");
+    }
+    await rejects(one.loadFile(new File(["broken"], "bad.ppaaaaa")), "INVALID_FILE");
+    await rejects(one.loadSource({...src, width:2}), "FRAME_LOAD_FAILED");
+    await rejects(one.loadSource({...src, getFrame:async () => ({...frame, background:"red"})}), "FRAME_LOAD_FAILED");
+    await rejects(one.loadSource({...src, fps:31}), "LIMIT_EXCEEDED");
+    await rejects(one.loadSource(null), "INVALID_SOURCE");
+    two.source = src;
+    two.controls = false;
+    const initial = once(two, "px-frame");
+    document.body.append(two);
+    await initial;
+    assert(two.shadowRoot.getElementById("controls").hidden, "controls");
+    await rejects(two.seek(2), "INVALID_INDEX");
+    const ended = once(two, "px-ended");
+    await two.play();
+    await ended;
+    assert(!two.playing && two.currentFrame === 1, "end");
+    await two.play();
+    two.pause();
+    assert(two.currentFrame === 0, "restart");
+    let late, signal;
+    const blocked = (_, s) => new Promise(resolve => { late = resolve; signal = s; });
+    const slow = rejects(one.loadSource({...src, getFrame:blocked}), "AbortError");
+    await Promise.resolve();
+    assert(one.loading, "loading");
+    await one.loadSource(src);
+    await slow;
+    assert(signal.aborted, "abort");
+    late({...frame, background:"#000000"});
+    await one.seek(1);
+    assert(one.currentFrame === 1 && two.currentFrame === 0, "isolation");
+    await one.stop();
+    let failed = false;
+    await one.loadSource({...src, async getFrame(i) {
+        if (i && !failed) {
+            failed = true;
+            throw new Error("temporary");
+        }
+        return frame;
+    }});
+    await rejects(one.seek(1), "FRAME_LOAD_FAILED");
+    await one.play();
+    one.pause();
+    assert(one.currentFrame === 1, "retry");
+    const stream = {...src, frameCount:52, getFrame:(i,s) => i === 1 ? blocked(i,s) : Promise.resolve(frame)};
+    await one.loadSource(stream);
+    const old = rejects(one.seek(1), "AbortError");
+    await Promise.resolve();
+    await one.seek(44);
+    await old;
+    assert(signal.aborted && one.currentFrame === 44, "cancel seek");
+    await one.stop();
+    const buffering = once(one, "px-buffering");
+    await one.play();
+    await buffering;
+    assert(one.buffering, "buffering");
+    one.pause();
+    assert(!one.buffering && !one.playing && signal.aborted, "pause");
+    await one.loadSource({...src, getFrame:async i => {
+        if (i) throw Object.assign(new Error(), {code:"SOURCE_CHANGED"});
+        return frame;
+    }});
+    await rejects(one.seek(1), "SOURCE_CHANGED");
+    assert(one.frameCount === 0, "revision");
+    two.remove();
+    document.body.append(two);
+    assert(two.ready && two.source === null && two.currentFrame === -1, "reconnect");
+    await rejects(two.play(), "NO_SOURCE");
+    one.autoplay = true;
+    await one.loadSource(src);
+    assert(one.playing, "autoplay");
+    one.remove();
+    assert(!one.ready && !one.playing && live.size === 0, "cleanup");
+}
