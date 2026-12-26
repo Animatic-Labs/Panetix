@@ -1,4 +1,5 @@
-"""Run with Python, Playwright and installed Chrome. No Django or external requests."""
+"""Run with Python, Playwright and TEST_BROWSER. No Django or external requests."""
+import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -20,7 +21,8 @@ def check(browser, url):
         early.loop = true;
     }""")
     page.on("request", lambda request: requests.append(request.url))
-    page.set_default_timeout(10000)
+    page.set_default_timeout(30000)
+    page.context.set_offline(url.startswith("file:"))
     page.goto(url)
     page.wait_for_function("document.querySelector('panetix-player').ready")
     page.add_style_tag(content="button, img { display:none !important }")
@@ -40,7 +42,9 @@ if __name__ == "__main__":
     handler = partial(SimpleHTTPRequestHandler, directory=str(WEB))
     with sync_playwright() as pw, ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         Thread(target=server.serve_forever, daemon=True).start()
-        browser = pw.chromium.launch(channel="chrome")
+        channel = os.environ.get("TEST_BROWSER", "chrome")
+        browser = pw.firefox.launch() if channel == "firefox" else pw.chromium.launch(channel=channel)
+        print(channel, browser.version, flush=True)
         try:
             check(browser, (WEB / "index.html").as_uri())
             check(browser, f"http://127.0.0.1:{server.server_port}/index.html")

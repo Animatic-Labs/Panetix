@@ -11,6 +11,10 @@ python scripts/sync_format.py --check --locked
 каталоги и имитация чтения объектов Git. Перед выпуском выполните также
 [сверку с реальным источником](../README.md#синхронизация-формата).
 
+В браузерных тестах по умолчанию используется Chrome. Для Edge укажите в PowerShell `$env:TEST_BROWSER = "msedge"`, для Firefox - `$env:TEST_BROWSER = "firefox"` после `python -m playwright install firefox`. Для возврата к Chrome задайте `$env:TEST_BROWSER = "chrome"`. Проверка file:// выполняется с отключённой сетью, затем проверяется HTTP через 127.0.0.1.
+
+Для проверки совместимости в Ppaaaaa выполните `python manage.py test cartoons.tests.format_matrix` с Node.js и обоими доверенными соседними клонами. Команда `python cartoons/tests/browser_smoke.py --offline --working --channel firefox` проверяет рабочие копии обоих компонентов. Без `--working` запускаются закреплённые версии.
+
 Автоматические тесты общего формата: `node --test tests/*.cjs`.
 Тесты player.test.cjs проверяют файловый источник, отмену и независимость от HTTP и глобальных данных. stream.test.cjs проверяет кеш, ограничение параллелизма, повторное чтение и таймаут нового движка.
 

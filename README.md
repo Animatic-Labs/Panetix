@@ -72,7 +72,7 @@ image/png с заголовком X-Frame-Background (#000000 или #ffffff).
 - `web/template.js` - разметка и подключение стилей.
 - `web/panetix-player.js` - регистрация элемента, управление экземпляром и события.
 - `web/ppaaaaa.js` - копия эталонного модуля из AnimateFX.
-- `tests/` - тесты формата. Запуск: `node --test tests/*.cjs` (Node.js 24).
+- `tests/` - [проверки формата и браузерные сценарии](tests/README.md) для Chrome, Edge и Firefox. Запуск: `node --test tests/*.cjs` (Node.js 24).
 
 ## Синхронизация формата
 
