@@ -18,7 +18,7 @@ python scripts/sync_format.py --check --locked
 Автоматические тесты общего формата: `node --test tests/*.cjs`.
 Тесты player.test.cjs проверяют файловый источник, отмену и независимость от HTTP и глобальных данных. stream.test.cjs проверяет кеш, ограничение параллелизма, повторное чтение и таймаут нового движка.
 
-Для проверки PX API 1.0 нужны установленный Chrome, Python и Playwright. Запустите сценарий из корня Panetix.
+Для проверки PX API 1.1 нужны установленный Chrome, Python и Playwright. Запустите сценарий из корня Panetix.
 
 ```sh
 python -B tests/browser_player.py
