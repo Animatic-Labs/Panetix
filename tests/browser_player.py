@@ -1,18 +1,39 @@
-"""Run with Python, Playwright and TEST_BROWSER. No Django or external requests."""
+"""Test the standalone player with Playwright and TEST_BROWSER."""
 import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urljoin
 
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "web"
+ASSETS = (
+    "favicon.png",
+    "play.png",
+    "pause.png",
+    "player.css",
+    "vendor/bootstrap.min.css",
+)
+
+
+def unexpected_requests(url, requests):
+    allowed = {urljoin(url, path) for path in ASSETS}
+    return [
+        (request.method, request.url)
+        for request in requests
+        if request.url.startswith(("http:", "https:"))
+        and (request.method != "GET" or request.url not in allowed)
+    ]
 
 
 def check(browser, url):
-    page = browser.new_page(reduced_motion="reduce", viewport={"width": 375, "height": 720})
+    page = browser.new_page(
+        reduced_motion="reduce",
+        viewport={"width": 375, "height": 720},
+    )
     errors, requests = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
     page.add_init_script("""{
@@ -20,7 +41,7 @@ def check(browser, url):
         early.controls = false;
         early.loop = true;
     }""")
-    page.on("request", lambda request: requests.append(request.url))
+    page.on("request", requests.append)
     page.set_default_timeout(30000)
     page.context.set_offline(url.startswith("file:"))
     page.goto(url)
@@ -31,19 +52,26 @@ def check(browser, url):
         return root.styleSheets.length === 2;
     }""")
     requests.clear()
-    page.evaluate((ROOT / "tests" / "browser_player.js").read_text(encoding="utf-8"))
+    scenario = ROOT / "tests" / "browser_player.js"
+    page.evaluate(scenario.read_text(encoding="utf-8"))
     assert not errors, errors
-    assert not [r for r in requests if r.startswith(("http:", "https:")) and not r.endswith("favicon.png")], requests
+    unexpected = unexpected_requests(url, requests)
+    assert not unexpected, unexpected
     page.close()
     print("OK", url)
 
 
 if __name__ == "__main__":
     handler = partial(SimpleHTTPRequestHandler, directory=str(WEB))
-    with sync_playwright() as pw, ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+    with sync_playwright() as pw, ThreadingHTTPServer(
+        ("127.0.0.1", 0), handler
+    ) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         channel = os.environ.get("TEST_BROWSER", "chrome")
-        browser = pw.firefox.launch() if channel == "firefox" else pw.chromium.launch(channel=channel)
+        if channel == "firefox":
+            browser = pw.firefox.launch()
+        else:
+            browser = pw.chromium.launch(channel=channel)
         print(channel, browser.version, flush=True)
         try:
             check(browser, (WEB / "index.html").as_uri())

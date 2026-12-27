@@ -1,5 +1,5 @@
 .panetix-player {max-width: 760px; margin: 0 auto;}
-.panetix-player #frame-display {width:100%; max-height:65vh; object-fit:contain;}
+.panetix-player #frame-display {display:block; margin:auto; width:min(100%, 65vh * var(--ratio, 1)); height:auto; border-radius:0;}
 .panetix-player #frame-display[hidden] {display:none;}
 .panetix-player #frame-counter {white-space:nowrap;}
 .panetix-player #panetix-description {white-space:pre-wrap; overflow-wrap:anywhere;}
@@ -25,13 +25,97 @@
 :host {display:block; min-width:0;}
 :host([hidden]) {display:none;}
 :host .panetix-player {
-    color:var(--bs-body-color);
-    background:var(--bs-body-bg);
+    --_px-background: var(--px-background, var(--bs-body-bg));
+    --_px-text-color: var(--px-text-color, var(--bs-body-color));
+    --_px-panel-background: var(--px-panel-background, var(--bs-tertiary-bg));
+    --_px-border-color: var(--px-border-color, var(--bs-border-color));
+    --_px-muted-color: var(--px-muted-color, var(--bs-secondary-color));
+    color:var(--_px-text-color);
+    background:var(--_px-background);
     font:normal 1rem/1.5 var(--bs-font-sans-serif, system-ui, sans-serif);
     text-align:start;
     overflow-wrap:anywhere;
 }
-:host #play-pause-btn {
-    --bs-btn-bg:var(--px-accent-color, #0d6efd);
-    --bs-btn-border-color:var(--px-accent-color, #0d6efd);
+/* Resolve defaults on the themed root before styling controls and slots. */
+:host .panetix-player > * {
+    --bs-body-bg: var(--_px-background);
+    --bs-body-color: var(--_px-text-color);
+    --bs-tertiary-bg: var(--_px-panel-background);
+    --bs-border-color: var(--_px-border-color);
+    --bs-secondary-color: var(--_px-muted-color);
+}
+:host .embedded {
+    background:transparent;
+}
+.embedded h1, .embedded #panetix-status:not(.px-error),
+#panetix-description:empty, #panetix-title:empty {display:none;}
+.embedded .card, .embedded .px-footer {
+    background:var(--bs-tertiary-bg);
+    border:1px solid var(--bs-border-color);
+}
+.embedded {max-width:none;}
+.embedded #frame-display {width:100%;}
+.embedded .card {border-radius:.75rem .75rem 0 0; overflow:hidden;}
+.embedded .card-footer {background:transparent;}
+.embedded .form-range::-webkit-slider-thumb {background:var(--bs-body-color);}
+.embedded .form-range::-moz-range-thumb {background:var(--bs-body-color);}
+.embedded .form-range::-webkit-slider-runnable-track {background:var(--bs-border-color);}
+.embedded .form-range::-moz-range-track {background:var(--bs-border-color);}
+.embedded .px-footer {border-top:0; border-radius:0 0 .75rem .75rem;}
+.px-footer, .px-meta {display:flex; align-items:center; gap:.625rem;}
+.px-footer {flex-wrap:wrap; padding:.5rem 1rem; font-size:.9375rem;}
+.px-meta {margin-left:auto; color:var(--bs-secondary-color);}
+.px-meta small {font-size:.75rem; white-space:nowrap;}
+#px-fullscreen {
+    background:transparent; color:inherit; border:0; border-radius:.5rem;
+    width:2.5rem; height:2.5rem;
+}
+#play-pause-btn:enabled:is(:hover, :focus-visible),
+#px-fullscreen:hover, #px-fullscreen:focus-visible {background:var(--px-accent-color,#0d6efd); color:white;}
+#px-fullscreen[aria-pressed=true] svg {transform:scale(.8);}
+#frame-display {touch-action:manipulation;}
+#controls {display:flex; align-items:center; gap:.75rem;}
+#controls > div {flex:1; min-width:0;}
+#play-pause-btn {
+    border-radius:.5rem;
+    width:2.75rem; height:2.75rem; flex:none; padding:0;
+    display:grid; place-items:center; background:transparent; border:0; color:white;
+}
+#play-pause-btn:disabled {opacity:.5;}
+#play-pause-btn::before {
+    content:""; width:1.75rem; height:1.75rem;
+    background:center / contain no-repeat url("play.png");
+    filter:invert(1) drop-shadow(0 1px 2px #0009);
+}
+#play-pause-btn[data-state="playing"]::before {background-image:url("pause.png");}
+#play-pause-btn[data-state="retry"]::before {content:"↻" / ""; background:none; filter:none;}
+:host(:fullscreen) .panetix-player {
+    position:relative; width:100%; max-width:none; height:100%; overflow:hidden; background:black;
+}
+:host(:fullscreen) .card {
+    height:100%; background:black; border:0; border-radius:0;
+}
+:host(:fullscreen) .panetix-stage {display:grid; place-items:center; height:100%; min-height:0;}
+:host(:fullscreen) #frame-display {width:min(100%, 100vh * var(--ratio, 1));}
+:host(:fullscreen) .panetix-player > :not(.card,.px-footer),
+:host(:fullscreen) .px-meta > :not(button),
+:host(:fullscreen) slot,
+:host(:fullscreen) #frame-counter {display:none;}
+:host(:fullscreen) #controls label {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+:host(:fullscreen) #controls,
+:host(:fullscreen) .px-footer {
+    position:absolute; bottom:0; height:4rem; display:flex; align-items:center;
+    padding:0 .5rem; border:0; border-radius:0; background:rgb(0 0 0 / 75%);
+    --bs-body-color:white; --bs-border-color:#999;
+}
+:host(:fullscreen) #controls {left:0; right:3.5rem;}
+:host(:fullscreen) .px-footer {right:0; width:3.5rem;}
+:host(:fullscreen) .px-meta {color:white;}
+:host(:fullscreen) .panetix-player:not(.show-controls):not(:has(:active)) {
+    cursor:none;
+}
+:host(:fullscreen) .panetix-player:not(.show-controls):not(:has(:active)) :is(#controls,.px-footer) {
+    opacity:0; pointer-events:none;
 }

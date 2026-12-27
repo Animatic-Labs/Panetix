@@ -40,13 +40,15 @@ test("round trip preserves frames and metadata",async()=>{
     assert.deepEqual(result.metadata,meta);
     assert.deepEqual(Buffer.from(await result.frames[0].arrayBuffer()),png);
 });
-test("all filename extensions identify the same format",async()=>{
+test("only .ppaaaaa archives and .gif animations are accepted",async()=>{
     const archive=await f.exportFile(meta,input(),meta.editor);
     assert.equal(f.downloadName("Мульт"),"Мульт.ppaaaaa");
-    assert.equal(f.downloadName("Мульт",".2p5a"),"Мульт.2p5a");
-    assert.equal(f.downloadName("Мульт",".tpfa"),"Мульт.tpfa");
-    assert.equal(f.downloadName("Мульт",".pp5a"),"Мульт.pp5a");
-    assert.equal(f.downloadName("Мульт",".ppfa"),"Мульт.ppfa");
+    assert.deepEqual(f.FILE_TYPES,[".ppaaaaa",".gif"]);
+    assert.equal(f.downloadName("Мульт",".gif"),"Мульт.gif");
+    for (const ext of [".2p5a",".tpfa",".pp5a",".ppfa",".zip",".gif"]) {
+        if (ext !== ".gif") assert.throws(()=>f.downloadName("Мульт",ext));
+        await assert.rejects(f.importFile(new File([archive],"old"+ext)));
+    }
     assert.throws(()=>f.downloadName("Мульт",".zip"));
     for (const extension of f.EXTENSIONS) {
         const file=new File([archive],f.downloadName("Мульт",extension));
@@ -135,4 +137,26 @@ test("optional preview validated but not decoded",async()=>{
     const gif=Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7","base64");
     await f.importFile(new Blob([zip([...files(),["preview.gif",gif]])]));
     await assert.rejects(f.importFile(new Blob([zip([...files(),["preview.gif","wrong"]])])),/GIF/);
+});
+
+test("checked PNG stays owned by the codec unless explicitly taken", async t => {
+    const closed = [];
+    const previous = globalThis.createImageBitmap;
+    t.after(() => {
+        if (previous) globalThis.createImageBitmap = previous;
+        else delete globalThis.createImageBitmap;
+    });
+    globalThis.createImageBitmap = async () => ({
+        width:1, height:1, close() { closed.push(this); }
+    });
+    let first;
+    const archive = await f.importFile(new Blob([zip(files())]), undefined, (bitmap, blob, i) => {
+        if (i === 0) first = {bitmap,blob};
+        return i === 0;
+    });
+    assert.equal(first.blob, archive.frames[0]);
+    assert.equal(closed.length, 1);
+    first.bitmap.close();
+    await assert.rejects(f.validateFrame(first.blob,1,1,() => { throw Error("cancel"); }));
+    assert.equal(closed.length, 3);
 });

@@ -81,7 +81,7 @@
             reader.releaseLock();
         }
     }
-    async function validatePNG(bytes, width, height) {
+    async function validatePNG(bytes, width, height, accept) {
         assert(bytes.length >= 45 && bytes.length <= LIMITS.frame, "Недопустимый размер PNG");
         const d = view(bytes);
         assert(d.getUint32(0) === 0x89504e47 && d.getUint32(4) === 0x0d0a1a0a, "Кадр не является PNG");
@@ -137,8 +137,14 @@
         // Browser decoder additionally checks the image as it will be displayed.
         if (typeof createImageBitmap === "function") {
             const bitmap = await createImageBitmap(new Blob([bytes], {type:"image/png"}));
-            try { assert(bitmap.width === width && bitmap.height === height, "Неверный размер PNG"); }
-            finally { bitmap.close(); }
+            // Only an explicit synchronous transfer gives the caller ownership.
+            let taken = false;
+            try {
+                assert(bitmap.width === width && bitmap.height === height, "Неверный размер PNG");
+                taken = accept?.(bitmap) === true;
+            } finally {
+                if (!taken) bitmap.close();
+            }
         }
     }
     function allowedName(name) {
@@ -219,7 +225,257 @@
         assert(offset+dirSize+22 <= LIMITS.archive, "Мульт слишком большой");
         return new Blob([...parts,...directory,end],{type:"application/zip"});
     }
-    async function importFile(file, program) {
+    async function validateFrame(blob, width, height, accept) {
+        assert(blob instanceof Blob && blob.type === "image/png" && blob.size <= LIMITS.frame, "Неверный PNG");
+        await validatePNG(new Uint8Array(await blob.arrayBuffer()), width, height, accept);
+    }
+    // GIF is a presentation format. Decode individual image blocks through
+    // the browser, composing offsets and disposal on one logical canvas.
+    const GIF_PIXELS = 600_000_000;
+    const le = n => [n & 255, n >> 8 & 255];
+
+    function gifTimeline(delays, maxFps, maxFrames) {
+        // Compare cumulative boundaries, so rounding does not accumulate.
+        // On ties prefer fewer duplicates. GIF time units are centiseconds.
+        let best;
+        for (let fps = 1; fps <= maxFps; fps++) {
+            let time = 0, count = 0, error = 0;
+            const copies = [];
+            for (const delay of delays) {
+                time += delay;
+                const end = Math.max(count + 1, Math.round(time * fps / 100));
+                copies.push(end - count);
+                count = end;
+                error += Math.abs(count * 100 / fps - time);
+            }
+            if (count <= maxFrames && (!best || error < best.error - 1e-6))
+                best = {fps, copies, count, error};
+        }
+        assert(best, "Превышен лимит длительности GIF");
+        return best;
+    }
+
+    async function importGif(file, options) {
+        const {signal, maxFps = 30, maxFrames = LIMITS.count} = options;
+        const data = new Uint8Array(await file.arrayBuffer());
+        const invalid = "Повреждён GIF";
+        let pos = 0;
+        function take(n) {
+            assert(pos + n <= data.length, invalid);
+            const bytes = data.subarray(pos, pos + n);
+            pos += n;
+            return bytes;
+        }
+        const byte = () => take(1)[0];
+        const word = () => byte() + 256 * byte();
+        const table = flags => take(flags & 128 ? 6 << (flags & 7) : 0);
+        const skipBlocks = () => {
+            while (true) {
+                const n = byte();
+                if (!n) return;
+                take(n);
+            }
+        };
+        assert(["GIF87a","GIF89a"].includes(dec.decode(take(6))), invalid);
+        const width = word(), height = word();
+        assert(width && height && width <= LIMITS.width && height <= LIMITS.height,
+            "Превышен лимит размера GIF");
+        const flags = byte(), background = byte();
+        byte(); // Pixel aspect ratio
+        const globalTable = table(flags);
+        const blocks = [];
+        let control;
+        for (;;) {
+            const marker = byte();
+            if (marker === 0x3b) break;
+            if (marker === 0x21) {
+                const label = byte();
+                if (label === 0xf9) {
+                    assert(byte() === 4, invalid);
+                    control = take(4);
+                    assert(byte() === 0, invalid);
+                } else {
+                    assert(label !== 1, "Текстовые блоки GIF не поддерживаются");
+                    skipBlocks();
+                }
+                continue;
+            }
+            assert(marker === 0x2c, invalid);
+            const x = word(), y = word(), w = word(), h = word(), packed = byte();
+            assert(w && h && x + w <= width && y + h <= height, invalid);
+            const palette = packed & 128 ? table(packed) : globalTable;
+            assert(palette.length, invalid);
+            const start = pos, bits = byte();
+            assert(bits >= 2 && bits <= 8 && data[pos], invalid);
+            skipBlocks();
+            assert(pos - start <= LIMITS.frame && blocks.length < Math.min(maxFrames, LIMITS.count)
+                && (blocks.length + 1) * width * height <= GIF_PIXELS, "Превышен лимит GIF");
+            const delay = control ? control[1] + 256 * control[2] : 0;
+            const disposal = control ? (control[0] >> 2) & 7 : 0;
+            assert(disposal <= 3, invalid);
+            const transparent = control && (control[0] & 1) ? control[3] : null;
+            blocks.push({x,y,w,h,packed,palette,delay:delay || 10,disposal,transparent,
+                pixels:data.subarray(start,pos)});
+            control = null;
+        }
+        assert(blocks.length && pos === data.length, invalid);
+        const timeline = gifTimeline(blocks.map(b => b.delay), Math.min(30, maxFps),
+            Math.min(maxFrames, LIMITS.count, Math.floor(GIF_PIXELS / (width * height))));
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d", {willReadFrequently:true});
+        function clear(b, x, y, w, h) {
+            if (b.transparent !== null || background * 3 >= globalTable.length) {
+                ctx.clearRect(x,y,w,h);
+            } else {
+                const at = background * 3;
+                ctx.fillStyle = "rgb(" + globalTable.subarray(at,at+3).join(",") + ")";
+                ctx.fillRect(x,y,w,h);
+            }
+        }
+        clear(blocks[0],0,0,width,height);
+        const frames = [];
+        let total = 0;
+        for (const [i,b] of blocks.entries()) {
+            signal?.throwIfAborted();
+            const {x,y,w,h,palette,packed,transparent,pixels,disposal} = b;
+            const header = [71,73,70,56,57,97,...le(w),...le(h),
+                0xf0 | (Math.log2(palette.length / 3) - 1),0,0];
+            const descriptor = [0x2c,0,0,0,0,...le(w),...le(h),packed & 64];
+            const gce = transparent === null ? [] : [0x21,0xf9,4,1,0,0,transparent,0];
+            const part = new Blob([new Uint8Array(header),palette,new Uint8Array(gce),
+                new Uint8Array(descriptor),pixels,new Uint8Array([0x3b])], {type:"image/gif"});
+            const restore = disposal === 3 ? ctx.getImageData(x,y,w,h) : null;
+            const bitmap = await createImageBitmap(part);
+            try { ctx.drawImage(bitmap,x,y); } finally { bitmap.close(); }
+            const png = await new Promise(resolve => canvas.toBlob(resolve,"image/png"));
+            assert(png && png.size <= LIMITS.frame, invalid);
+            total += png.size * timeline.copies[i];
+            assert(total <= LIMITS.total, "Превышен лимит кадров GIF");
+            for (let j = 0; j < timeline.copies[i]; j++) frames.push(png);
+            if (restore) ctx.putImageData(restore,x,y);
+            else if (disposal === 2) clear(b,x,y,w,h);
+        }
+        const title = file.name.slice(0,-4).trim().slice(0,100) || "GIF";
+        return {metadata:{width,height,title,description:"",tags:[],fps:timeline.fps,
+            frame_count:frames.length,frame_backgrounds:frames.map(() => "#ffffff")},frames};
+    }
+
+    // Exact local palette for flat drawings. For richer frames use the
+    // average colour in each occupied 3:3:2 RGB bucket.
+    function indexGif(rgba) {
+        const palette = new Uint8Array(768), indices = new Uint8Array(rgba.length / 4);
+        const colors = new Map();
+        for (let i = 0; i < indices.length; i++) {
+            const j = i * 4;
+            const color = rgba[j] << 16 | rgba[j+1] << 8 | rgba[j+2];
+            if (!colors.has(color)) {
+                if (colors.size === 256) {
+                    const sums = new Uint32Array(768), counts = new Uint32Array(256);
+                    for (let k = 0; k < indices.length; k++) {
+                        const t = k * 4;
+                        const key = (rgba[t] & 224) | (rgba[t+1] >> 3 & 28) | (rgba[t+2] >> 6);
+                        counts[key]++;
+                        indices[k] = key;
+                        for (let c = 0; c < 3; c++) sums[3*key+c] += rgba[t+c];
+                    }
+                    for (let k = 0; k < palette.length; k++)
+                        palette[k] = Math.round(sums[k] / (counts[Math.floor(k/3)] || 1));
+                    break;
+                }
+                palette.set(rgba.subarray(j,j+3),colors.size*3);
+                colors.set(color,colors.size);
+            }
+            indices[i] = colors.get(color);
+        }
+        return {palette,indices};
+    }
+
+    function gifLzw(indices) {
+        const bytes = new Uint8Array(indices.length * 2 + 16);
+        let at = 0, buffer = 0, bits = 0, width = 9, next = 258;
+        const dictionary = new Map();
+        function write(code) {
+            buffer |= code << bits;
+            bits += width;
+            while (bits >= 8) {
+                bytes[at++] = buffer & 255;
+                buffer >>>= 8;
+                bits -= 8;
+            }
+            if (next === 1 << width && width < 12) width++;
+        }
+        write(256);
+        let prefix = indices[0];
+        for (let i = 1; i < indices.length; i++) {
+            const key = prefix << 8 | indices[i];
+            const match = dictionary.get(key);
+            if (match !== undefined) {
+                prefix = match;
+                continue;
+            }
+            write(prefix);
+            if (next < 4096) dictionary.set(key,next++);
+            else {
+                write(256);
+                dictionary.clear();
+                width = 9;
+                next = 258;
+            }
+            prefix = indices[i];
+        }
+        write(prefix);
+        write(257);
+        if (bits) bytes[at++] = buffer;
+        const blocks = new Uint8Array(2 + at + Math.ceil(at / 255));
+        blocks[0] = 8;
+        let pos = 1;
+        for (let start = 0; start < at; start += 255) {
+            const n = Math.min(255,at-start);
+            blocks[pos++] = n;
+            blocks.set(bytes.subarray(start,start+n),pos);
+            pos += n;
+        }
+        return blocks;
+    }
+
+    async function exportGif(meta, frames) {
+        const {width,height,fps,frame_backgrounds:backgrounds} = meta;
+        assert(width * height * frames.length <= GIF_PIXELS, "Превышен лимит GIF");
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d",{willReadFrequently:true});
+        const parts = [new Uint8Array([71,73,70,56,57,97,...le(width),...le(height),0x70,0,0,
+            0x21,0xff,11,...enc.encode("NETSCAPE2.0"),3,1,0,0,0])];
+        let size = parts[0].length + 1;
+        for (const [i,frame] of frames.entries()) {
+            const bitmap = await createImageBitmap(frame);
+            try {
+                ctx.fillStyle = backgrounds[i];
+                ctx.fillRect(0,0,width,height);
+                ctx.drawImage(bitmap,0,0,width,height);
+            } finally { bitmap.close(); }
+            const {palette,indices} = indexGif(ctx.getImageData(0,0,width,height).data);
+            const delay = Math.round((i+1)*100/fps) - Math.round(i*100/fps);
+            const header = new Uint8Array([0x21,0xf9,4,4,...le(delay),0,0,
+                0x2c,0,0,0,0,...le(width),...le(height),0x87]);
+            const blocks = gifLzw(indices);
+            size += header.length + palette.length + blocks.length;
+            assert(size <= LIMITS.archive, "Превышен лимит размера GIF");
+            parts.push(header,palette,blocks);
+        }
+        return new Blob([...parts,new Uint8Array([0x3b])],{type:"image/gif"});
+    }
+
+    async function importFile(file, program, accept, options = {}) {
+        assert(file.size <= LIMITS.archive, "Превышен лимит файла");
+        if (typeof file.name === "string") {
+            const name = file.name.toLowerCase();
+            if (name.endsWith(".gif")) return importGif(file, options);
+            assert(name.endsWith(".ppaaaaa"), "Неподдерживаемое расширение файла");
+        }
         const zip = await readZip(file);
         const metadata = validateMetadata(JSON.parse(dec.decode(await zip.get("metadata.json"))),program);
         const expected = metadata.frame_count+1+Number(zip.entries.has("preview.gif"));
@@ -227,8 +483,9 @@
         const frames = [];
         for (let i = 0; i < metadata.frame_count; i++) {
             const raw = await zip.get(frameName(i));
-            await validatePNG(raw,metadata.width,metadata.height);
-            frames.push(new Blob([raw],{type:"image/png"}));
+            const blob = new Blob([raw],{type:"image/png"});
+            await validatePNG(raw,metadata.width,metadata.height, bitmap => accept?.(bitmap, blob, i));
+            frames.push(blob);
         }
         if (zip.entries.has("preview.gif")) {
             const raw = await zip.get("preview.gif");
@@ -264,9 +521,10 @@
             const r = new FileReader(); r.onload=()=>resolve(r.result); r.onerror=()=>reject(r.error); r.readAsDataURL(blob);
         });
     }
-    const EXTENSIONS = Object.freeze([".ppaaaaa", ".2p5a", ".tpfa", ".pp5a", ".ppfa"]);
+    const EXTENSIONS = Object.freeze([".ppaaaaa"]);
+    const FILE_TYPES = Object.freeze([...EXTENSIONS, ".gif"]);
     function downloadName(title, extension = EXTENSIONS[0]) {
-        assert(EXTENSIONS.includes(extension), "Неподдерживаемое расширение файла");
+        assert(FILE_TYPES.includes(extension), "Неподдерживаемое расширение файла");
         return (title.replace(/[\\/:*?"<>|\x00-\x1f]/g,"_").slice(0,100)||"cartoon")+extension;
     }
     function download(blob,title,extension) {
@@ -275,7 +533,7 @@
         a.href=url; a.download=name;
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
     }
-    const api = Object.freeze({FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,importFile,exportFile,fromDataURL,toDataURL,EXTENSIONS,downloadName,download});
+    const api = Object.freeze({FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,validateFrame,importFile,exportFile,exportGif,fromDataURL,toDataURL,EXTENSIONS,FILE_TYPES,downloadName,download});
     root.PpaaaaaFormat = api;
     if (typeof module !== "undefined") module.exports = api;
 })(globalThis);
