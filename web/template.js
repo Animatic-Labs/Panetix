@@ -15,11 +15,11 @@ const PanetixTemplate = (() => {
             <span class="panetix-wheel" role="status" aria-label="Загрузка" hidden></span>
         </div>
         <div class="card-footer" id="controls">
-            <div class="d-flex align-items-center gap-2 mb-2">
+            <button type="button" id="play-pause-btn" disabled><span class="visually-hidden">Воспроизвести</span></button>
+            <div class="d-flex align-items-center gap-2">
                 <label for="frame-slider">Кадр</label><input type="range" id="frame-slider" class="form-range" min="0" max="0" value="0" disabled>
                 <span id="frame-counter">0 / 0</span>
             </div>
-            <button type="button" id="play-pause-btn" class="btn btn-primary" disabled><span class="visually-hidden">Воспроизвести</span></button>
         </div>
     </div>
     <h2 class="h4" id="panetix-title"></h2>

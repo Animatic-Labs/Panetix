@@ -44,10 +44,6 @@
     --bs-border-color: var(--_px-border-color);
     --bs-secondary-color: var(--_px-muted-color);
 }
-:host #play-pause-btn {
-    --bs-btn-bg:var(--px-accent-color, #0d6efd);
-    --bs-btn-border-color:var(--px-accent-color, #0d6efd);
-}
 :host .embedded {
     background:transparent;
 }
@@ -59,7 +55,7 @@
 }
 .embedded {max-width:none;}
 .embedded #frame-display {width:100%;}
-.embedded .card {border-radius:0;}
+.embedded .card {border-radius:.75rem .75rem 0 0; overflow:hidden;}
 .embedded .card-footer {background:transparent;}
 .embedded .form-range::-webkit-slider-thumb {background:var(--bs-body-color);}
 .embedded .form-range::-moz-range-thumb {background:var(--bs-body-color);}
@@ -74,12 +70,25 @@
     background:transparent; color:inherit; border:0; border-radius:.5rem;
     width:2.5rem; height:2.5rem;
 }
+#play-pause-btn:enabled:is(:hover, :focus-visible),
 #px-fullscreen:hover, #px-fullscreen:focus-visible {background:var(--px-accent-color,#0d6efd); color:white;}
 #px-fullscreen[aria-pressed=true] svg {transform:scale(.8);}
-#play-pause-btn {width:2.75rem; height:2.75rem; flex:none; padding:0;}
-#play-pause-btn::before {content:"▶" / ""; }
-#play-pause-btn[data-state="playing"]::before {content:"Ⅱ" / ""; font-weight:bold;}
-#play-pause-btn[data-state="retry"]::before {content:"↻" / "";}
+#frame-display {touch-action:manipulation;}
+#controls {display:flex; align-items:center; gap:.75rem;}
+#controls > div {flex:1; min-width:0;}
+#play-pause-btn {
+    border-radius:.5rem;
+    width:2.75rem; height:2.75rem; flex:none; padding:0;
+    display:grid; place-items:center; background:transparent; border:0; color:white;
+}
+#play-pause-btn:disabled {opacity:.5;}
+#play-pause-btn::before {
+    content:""; width:1.75rem; height:1.75rem;
+    background:center / contain no-repeat url("play.png");
+    filter:invert(1) drop-shadow(0 1px 2px #0009);
+}
+#play-pause-btn[data-state="playing"]::before {background-image:url("pause.png");}
+#play-pause-btn[data-state="retry"]::before {content:"↻" / ""; background:none; filter:none;}
 :host(:fullscreen) .panetix-player {
     position:relative; width:100%; max-width:none; height:100%; overflow:hidden; background:black;
 }
@@ -101,9 +110,7 @@
     padding:0 .5rem; border:0; border-radius:0; background:rgb(0 0 0 / 75%);
     --bs-body-color:white; --bs-border-color:#999;
 }
-:host(:fullscreen) #controls {left:0; right:3.5rem; gap:.75rem;}
-:host(:fullscreen) #controls > div {flex:1; min-width:0; margin:0!important;}
-:host(:fullscreen) #play-pause-btn {order:-1;}
+:host(:fullscreen) #controls {left:0; right:3.5rem;}
 :host(:fullscreen) .px-footer {right:0; width:3.5rem;}
 :host(:fullscreen) .px-meta {color:white;}
 :host(:fullscreen) .panetix-player:not(.show-controls):not(:has(:active)) {

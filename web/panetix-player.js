@@ -144,6 +144,31 @@
                     notice.textContent = "Полноэкранный режим недоступен";
                 }
             }, options);
+            let pending;
+            const cancelTap = () => {
+                clearTimeout(pending?.timer);
+                pending = null;
+            };
+            options.signal.addEventListener("abort", cancelTap, {once:true});
+            document.addEventListener("fullscreenchange", cancelTap, options);
+            this.#ui.image.addEventListener("click", event => {
+                if (!this.controls || button.disabled) return;
+                const stream = this.#stream;
+                const {clientX:x, clientY:y} = event;
+                if (pending && pending.stream === stream &&
+                    Math.hypot(x - pending.x, y - pending.y) <= 32) {
+                    cancelTap();
+                    fullscreen.click();
+                    return;
+                }
+                cancelTap();
+                if (fullscreen.hidden) return button.click();
+                const timer = setTimeout(() => {
+                    pending = null;
+                    if (this.controls && this.#stream === stream) button.click();
+                }, 300);
+                pending = {timer, stream, x, y};
+            }, options);
             file.addEventListener("change", () => {
                 const selected = file.files[0];
                 file.value = "";
