@@ -1,11 +1,12 @@
 {
   "schema": 1,
   "source": "Animatic-Labs/AnimateFX",
-  "format": "1.0",
-  "kind": "commit",
-  "commit": "75a255189444ae73c19dbaddbada08f7acf14280124e745c8dd12dea76a32e42",
+  "format": "1.1",
+  "kind": "working-tree",
+  "commit": null,
+  "base_commit": "0c3b49639a61a2eb76c67beb8721bd706dd21e15d7dd13dad65d9f47664dfc2e",
   "sha256": {
-    "web/ppaaaaa.js": "af34ecf063c9656ed3734fe6e63ce1df0ea6c4571909b18eede3f885cc2d2b10",
-    "tests/format.test.cjs": "f82661f63a77b69c9260791db7fef18a1bf1da2764a14de57c98332c32e8d2a0"
+    "web/ppaaaaa.js": "0e9cfbfa8e825d8994025d2143ae3adfa4a87e5364756f94656a362ec5a9b4fe",
+    "tests/format.test.cjs": "a9aa61e5f7af53c58fae6bf5a993e0097c497816fe09660101572fa168396a2f"
   }
 }

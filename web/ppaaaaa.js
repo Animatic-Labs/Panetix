@@ -1,7 +1,7 @@
 /* Ppaaaaa format codec, shared with Panetix. See FORMAT.md. */
 (function (root) {
     "use strict";
-    const FORMAT_VERSION = "1.0";
+    const FORMAT_VERSION = "1.1";
     const MiB = 1024 * 1024;
     const LIMITS = Object.freeze({archive: 256 * MiB, total: 256 * MiB,
         metadata: 256 * 1024, frame: 32 * MiB, preview: 8 * MiB, count: 5000,
@@ -148,9 +148,10 @@
         }
     }
     function allowedName(name) {
-        return name === "metadata.json" || name === "preview.gif" || /^frames\/[0-9]{6}\.png$/.test(name);
+        return /^frames\/[0-9]{6}\.webp$/.test(name) || /^audio\/[0-9]{3}\.bin$/.test(name) || name === "metadata.json" || name === "preview.gif" || /^frames\/[0-9]{6}\.png$/.test(name);
     }
     function entryLimit(name) {
+        if (name.startsWith("audio/")) return 64 * MiB;
         return name === "metadata.json" ? LIMITS.metadata : name === "preview.gif" ? LIMITS.preview : LIMITS.frame;
     }
     // Strict single-disk ZIP32: central directory and local headers must agree.
@@ -161,7 +162,7 @@
         assert(d.getUint32(end,true) === 0x06054b50 && d.getUint16(end+20,true) === 0 &&
             d.getUint16(end+4,true) === 0 && d.getUint16(end+6,true) === 0, "Некорректный или неподдерживаемый ZIP");
         const count = d.getUint16(end+10,true), start = d.getUint32(end+16,true);
-        assert(count === d.getUint16(end+8,true) && count >= 2 && count <= LIMITS.count+2 &&
+        assert(count === d.getUint16(end+8,true) && count >= 2 && count <= LIMITS.count+130 &&
             start + d.getUint32(end+12,true) === end, "Некорректный каталог ZIP");
         const entries = new Map(), ranges = [];
         let pos = start, total = 0;
@@ -478,13 +479,40 @@
         }
         const zip = await readZip(file);
         const metadata = validateMetadata(JSON.parse(dec.decode(await zip.get("metadata.json"))),program);
-        const expected = metadata.frame_count+1+Number(zip.entries.has("preview.gif"));
+        const audio = metadata.sound;
+        const count = audio?.files ?? 0;
+        assert(audio === undefined || (metadata.format_version === "1.1" && Number.isInteger(count) &&
+            count >= 0 && count <= 128 && audio.files === count), "Неверные данные звука");
+        if (audio) {
+            audio.files = [];
+            let size = 0;
+            for (let i = 0; i < count; i++) {
+                const raw = await zip.get(audioName(i));
+                assert((size += raw.length) <= 64 * MiB, "Превышен лимит звука");
+                audio.files.push(new Blob([raw]));
+            }
+            checkSound(audio);
+        }
+        const expected = metadata.frame_count+count+1+Number(zip.entries.has("preview.gif"));
         assert(zip.entries.size === expected, "Количество файлов не соответствует метаданным");
         const frames = [];
+        let decodedSize = 0;
         for (let i = 0; i < metadata.frame_count; i++) {
+            options.signal?.throwIfAborted();
+            const webp = frameName(i).replace(".png",".webp");
+            if (metadata.format_version === "1.1" && zip.entries.has(webp)) {
+                const bytes = await zip.get(webp);
+                const canvas = await decodeLossless(bytes,metadata.width,metadata.height);
+                const png = await new Promise(resolve=>canvas.toBlob(resolve));
+                await validateFrame(png,metadata.width,metadata.height,bitmap=>accept?.(bitmap,png,i));
+                assert((decodedSize+=png.size)<=LIMITS.total,"Превышен лимит кадров");
+                frames.push(png);
+                continue;
+            }
             const raw = await zip.get(frameName(i));
             const blob = new Blob([raw],{type:"image/png"});
             await validatePNG(raw,metadata.width,metadata.height, bitmap => accept?.(bitmap, blob, i));
+            assert((decodedSize+=blob.size)<=LIMITS.total,"Превышен лимит кадров");
             frames.push(blob);
         }
         if (zip.entries.has("preview.gif")) {
@@ -495,19 +523,81 @@
         }
         return {metadata,frames};
     }
+    async function decodeLossless(bytes,width,height) {
+        const d = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+        const size = d.getUint32(16,true), bits = d.getUint32(21,true);
+        assert(d.getUint32(0)===0x52494646 && d.getUint32(4,true)===bytes.length-8 &&
+            d.getUint32(8)===0x57454250 && d.getUint32(12)===0x5650384c &&
+            20+size+(size%2)===bytes.length && bytes[20]===47 && bits>>>29===0 &&
+            (bits&16383)+1===width && ((bits>>>14)&16383)+1===height, "Неверный WebP Lossless");
+        const bitmap = await createImageBitmap(new Blob([bytes],{type:"image/webp"}));
+        try {
+            assert(bitmap.width===width && bitmap.height===height,"Неверный размер WebP");
+            const canvas = document.createElement("canvas");
+            canvas.width=width;
+            canvas.height=height;
+            canvas.getContext("2d").drawImage(bitmap,0,0);
+            return canvas;
+        } finally { bitmap.close(); }
+    }
+
+    async function encodeLossless(blob,width,height) {
+        if (typeof document==="undefined") return null;
+        const bitmap = await createImageBitmap(blob);
+        try {
+            const canvas = document.createElement("canvas");
+            canvas.width=width;
+            canvas.height=height;
+            const ctx=canvas.getContext("2d");
+            ctx.drawImage(bitmap,0,0);
+            const encoded=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",1));
+            if (encoded?.type!=="image/webp" || encoded.size>=blob.size) return null;
+            let bytes=new Uint8Array(await encoded.arrayBuffer());
+            // Canvas may wrap VP8L in VP8X with a colour profile.
+            const view=new DataView(bytes.buffer);
+            if (view.getUint32(12)===0x56503858) {
+                for (let p=12;p+8<=bytes.length;) {
+                    const length=view.getUint32(p+4,true);
+                    const end=p+8+length+(length%2);
+                    if (view.getUint32(p)===0x5650384c && end<=bytes.length) {
+                        bytes.copyWithin(12,p,end);
+                        bytes=bytes.subarray(0,12+end-p);
+                        new DataView(bytes.buffer).setUint32(4,bytes.length-8,true);
+                        break;
+                    }
+                    p=end;
+                }
+            }
+            const decoded=await decodeLossless(bytes,width,height);
+            const pixels=decoded.getContext("2d").getImageData(0,0,width,height).data;
+            const original=ctx.getImageData(0,0,width,height).data;
+            for (let i=0;i<original.length;i++) if (pixels[i]!==original[i]) return null;
+            return bytes;
+        } catch { return null; }
+        finally { bitmap.close(); }
+    }
+
+    const audioName = i => "audio/" + String(i).padStart(3,"0") + ".bin";
     async function exportFile(metadata, frames, editor) {
         const m = validateMetadata({
             ...metadata, format_version: FORMAT_VERSION,
             editor: {name: editor?.name, version: editor?.version},
             frame_count: frames.length
         }, editor?.version);
+        const files = m.sound ? checkSound(m.sound).files : [];
+        if (m.sound) m.sound = {...m.sound,files:files.length};
         const entries = [["metadata.json",enc.encode(JSON.stringify(m))]];
         let total = entries[0][1].length;
+        for (const [i,file] of files.entries()) {
+            entries.push([audioName(i),new Uint8Array(await file.arrayBuffer())]);
+            total += file.size;
+        }
         for (let i = 0; i < frames.length; i++) {
             assert(frames[i].size <= LIMITS.frame && (total += frames[i].size) <= LIMITS.total,"Мульт слишком большой");
             const raw = new Uint8Array(await frames[i].arrayBuffer());
             await validatePNG(raw,m.width,m.height);
-            entries.push([frameName(i),raw]);
+            const smaller = await encodeLossless(frames[i],m.width,m.height);
+            entries.push(smaller ? [frameName(i).replace(".png",".webp"),smaller] : [frameName(i),raw]);
         }
         return writeZip(entries);
     }
@@ -524,7 +614,7 @@
     const EXTENSIONS = Object.freeze([".ppaaaaa"]);
     const FILE_TYPES = Object.freeze([...EXTENSIONS, ".gif"]);
     function downloadName(title, extension = EXTENSIONS[0]) {
-        assert(FILE_TYPES.includes(extension), "Неподдерживаемое расширение файла");
+        assert(extension === ".webm" || FILE_TYPES.includes(extension), "Неподдерживаемое расширение файла");
         return (title.replace(/[\\/:*?"<>|\x00-\x1f]/g,"_").slice(0,100)||"cartoon")+extension;
     }
     function download(blob,title,extension) {
@@ -533,7 +623,122 @@
         a.href=url; a.download=name;
         document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
     }
-    const api = Object.freeze({FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,validateFrame,importFile,exportFile,exportGif,fromDataURL,toDataURL,EXTENSIONS,FILE_TYPES,downloadName,download});
+    function checkSound(sound) {
+        const bad = "Некорректная звуковая дорожка";
+        const range = (n, max) => Number.isFinite(n) && n >= 0 && n <= max;
+        assert(["loop","music","once"].includes(sound?.mode) &&
+            Array.isArray(sound.files) && sound.files.length <= 128 &&
+            Array.isArray(sound.clips) && sound.clips.length <= 128, bad);
+        let size = 0, duration = 0;
+        for (const file of sound.files)
+            assert(file instanceof Blob && file.size && (size += file.size) <= 64 * MiB, bad);
+        for (const c of sound.clips) {
+            assert(c && Number.isInteger(c.file) && range(c.file, sound.files.length-1) &&
+                Number.isInteger(c.track) && range(c.track,15) && range(c.at,900) &&
+                range(c.start,900) && range(c.length,900) && c.length >= .001 &&
+                range(c.volume,2) && range(c.fadeIn,c.length) && range(c.fadeOut,c.length) &&
+                c.fadeIn + c.fadeOut <= c.length && typeof c.muted === "boolean" &&
+                (duration += c.length) <= 900.00001, bad);
+        }
+        return sound;
+    }
+
+    async function decodeSound(sound, signal) {
+        checkSound(sound);
+        const decoder = new OfflineAudioContext(2, 1, 44100);
+        const buffers = [];
+        let seconds = 0;
+        for (const file of sound.files) {
+            signal?.throwIfAborted();
+            const buffer = await decoder.decodeAudioData(await file.arrayBuffer());
+            assert(buffer.numberOfChannels <= 2 && (seconds += buffer.duration) <= 900,
+                "Допускается до 15 минут моно или стерео");
+            buffers.push(buffer);
+        }
+        signal?.throwIfAborted();
+        for (const c of sound.clips)
+            assert(c.start + c.length <= buffers[c.file].duration + .001, "Звук короче фрагмента");
+        return buffers;
+    }
+
+    function mix(sound, buffers, seconds) {
+        const duration = Math.min(seconds ?? Infinity,Math.max(...sound.clips.map(c=>c.at+c.length)));
+        const ctx = new OfflineAudioContext(2, Math.max(1,Math.ceil(Math.min(1800,duration) * 44100)), 44100);
+        for (const c of sound.clips) {
+            if (c.muted || c.at >= duration) continue;
+            const source = ctx.createBufferSource(), gain = ctx.createGain();
+            source.buffer = buffers[c.file];
+            source.connect(gain).connect(ctx.destination);
+            const end = c.at + c.length;
+            gain.gain.setValueAtTime(c.fadeIn ? 0 : c.volume,c.at);
+            if (c.fadeIn) gain.gain.linearRampToValueAtTime(c.volume,c.at+c.fadeIn);
+            gain.gain.setValueAtTime(c.volume,end-c.fadeOut);
+            if (c.fadeOut) gain.gain.linearRampToValueAtTime(0,end);
+            source.start(c.at,c.start,c.length);
+        }
+        return ctx.startRendering();
+    }
+
+    class SoundPlayer {
+        offset = 0;
+        volume = 1;
+        prepare(sound, buffers, seconds) {
+            this.pause();
+            this.offset = 0;
+            this.mode = sound?.mode;
+            this.buffer = sound?.clips.length ? mix(sound,buffers,sound.mode === "music" ? undefined : seconds) : null;
+            this.buffer?.catch(() => {});
+        }
+        async play(position, destination, sample = false) {
+            this.pause();
+            if (!this.buffer) return;
+            const token = this.token;
+            const ctx = this.ctx ??= new AudioContext();
+            const ready = ctx.resume();
+            const buffer = await this.buffer;
+            await ready;
+            if (token !== this.token) return;
+            const src = this.src = ctx.createBufferSource();
+            src.buffer = buffer;
+            src.loop = !sample && this.mode === "music";
+            this.gain = ctx.createGain();
+            this.gain.gain.value = this.volume;
+            src.connect(this.gain).connect(destination ?? ctx.destination);
+            const start = this.mode === "music" && !sample ? this.offset : position;
+            this.origin = ctx.currentTime - start;
+            if (!src.loop && start>=buffer.duration) {
+                this.src=null;
+                src.disconnect();
+                return;
+            }
+            src.start(0,start % buffer.duration);
+            if (sample) src.stop(ctx.currentTime + .12);
+        }
+        pause() {
+            this.token = {};
+            if (!this.src) return;
+            if (this.mode === "music") this.offset = this.ctx.currentTime - this.origin;
+            this.src.stop();
+            this.src.disconnect();
+            this.src = null;
+        }
+        sync(position) {
+            if (this.mode!=="loop" || !this.buffer) return;
+            if (position===0 || (this.src && Math.abs(this.ctx.currentTime-this.origin-position)>.12))
+                this.play(position).catch(()=>this.pause());
+        }
+        setVolume(value) {
+            this.volume = value;
+            if (this.gain) this.gain.gain.value = value;
+        }
+        close() {
+            this.pause();
+            this.ctx?.close();
+            this.ctx = null;
+        }
+    }
+
+    const api = Object.freeze({decodeLossless,checkSound,decodeSound,mix,SoundPlayer,FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,validateFrame,importFile,exportFile,exportGif,fromDataURL,toDataURL,EXTENSIONS,FILE_TYPES,downloadName,download});
     root.PpaaaaaFormat = api;
     if (typeof module !== "undefined") module.exports = api;
 })(globalThis);

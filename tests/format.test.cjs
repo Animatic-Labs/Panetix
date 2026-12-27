@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const {deflateRawSync} = require("node:zlib");
 const f = require("../web/ppaaaaa.js");
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
-const meta = {format_version:"1.0",editor:{name:"Test editor",version:"1.0.37"},
+const meta = {format_version:"1.1",editor:{name:"Test editor",version:"1.1.37"},
     title:"Тест",description:"<script>",tags:["кот"],fps:12,width:1,height:1,
     frame_count:2,frame_backgrounds:["#000000","#ffffff"]};
 const input = () => [new Blob([png]),new Blob([png])];
@@ -71,32 +71,32 @@ test("version matrix",()=>{
     for(const m of ["1","1.0.0","01.0","1.-1",null]) assert.throws(()=>f.checkCompatibility(m));
 });
 test("version mismatch rejected before decoding", async()=>{
-    const newer=new Blob([zip(files({...meta,format_version:"1.1",editor:{name:"Test",version:"1.1.0"}}))]);
-    await assert.rejects(f.importFile(newer,"1.0.81"),/1\.1.*1\.0\.81/);
-    await assert.rejects(f.importFile(newer),/1\.1.*1\.0/);
-    await assert.rejects(f.importFile(newer,"1.1.0"),/кодеку/);
+    const newer=new Blob([zip(files({...meta,format_version:"1.2",editor:{name:"Test",version:"1.2.0"}}))]);
+    await assert.rejects(f.importFile(newer,"1.1.81"),/1\.2.*1\.1\.81/);
+    await assert.rejects(f.importFile(newer),/1\.2.*1\.1/);
+    await assert.rejects(f.importFile(newer,"1.2.0"),/кодеку/);
 });
 test("the codec owns only the format and the caller supplies the writer", async()=>{
-    assert.equal(f.FORMAT_VERSION,"1.0");
+    assert.equal(f.FORMAT_VERSION,"1.1");
     assert.equal("VERSION" in f,false);
     await assert.rejects(f.exportFile(meta,input()));
-    for (const version of ["1.0","1.0.01","1.1.0","2.0.0",null,undefined]) {
+    for (const version of ["1.0","1.0.01","1.0.0","2.0.0",null,undefined]) {
         const editor={name:"Test",version};
         await assert.rejects(f.exportFile(meta,input(),editor));
         await assert.rejects(f.importFile(new Blob([zip(files({...meta,editor}))])));
     }
-    for (const version of ["1.0.0","1.0.99"]) {
+    for (const version of ["1.1.0","1.1.99"]) {
         const editor={name:"Other writer",version};
         const archive=await f.exportFile(meta,input(),editor);
-        const result=await f.importFile(archive,"1.0.5");
+        const result=await f.importFile(archive,"1.1.5");
         assert.deepEqual(result.metadata.editor,editor);
-        assert.equal(result.metadata.format_version,"1.0");
+        assert.equal(result.metadata.format_version,"1.1");
     }
 });
 test("metadata bounds",()=>{
     for(const bad of [{fps:0},{fps:31},{fps:1.5},{width:3001},{height:2001},{frame_count:5001},
         {frame_count:0},{frame_backgrounds:["red","#ffffff"]},{frame_backgrounds:[]},
-        {tags:"tag"},{title:""},{editor:{name:"Animate FX",version:"1.1.0"}}])
+        {tags:"tag"},{title:""},{editor:{name:"Animate FX",version:"1.0.0"}}])
         assert.throws(()=>f.validateMetadata({...meta,...bad}));
 });
 test("traversal, duplicate, extra, missing frame",async()=>{
@@ -159,4 +159,20 @@ test("checked PNG stays owned by the codec unless explicitly taken", async t => 
     first.bitmap.close();
     await assert.rejects(f.validateFrame(first.blob,1,1,() => { throw Error("cancel"); }));
     assert.equal(closed.length, 3);
+});
+
+test("1.0 remains readable and 1.1 sound round trips", async()=>{
+    const old={...meta,format_version:"1.0",editor:{name:"Test",version:"1.0.4"}};
+    const legacy=await f.importFile(new Blob([zip(files(old))]),"1.1.0");
+    assert.equal(legacy.frames.length,2);
+    const clip={track:0,file:0,volume:1,muted:false,at:0,start:0,length:1,fadeIn:0,fadeOut:0};
+    const sound={mode:"music",files:[new Blob(["test"])],clips:[clip]};
+    const archive=await f.exportFile({...meta,sound},input(),meta.editor);
+    const result=await f.importFile(archive,"1.1.0");
+    assert.deepEqual(result.metadata.sound.clips,[clip]);
+    assert.equal(await result.metadata.sound.files[0].text(),"test");
+    for (const change of [{file:1},{at:-1},{volume:Infinity},{length:901},{track:16},{fadeOut:2}])
+        assert.throws(()=>f.checkSound({...sound,clips:[{...clip,...change}]}));
+    assert.throws(()=>f.checkSound({...sound,clips:Array(129).fill(clip)}));
+    await assert.rejects(f.decodeLossless(new Uint8Array(30),2,2));
 });

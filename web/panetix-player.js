@@ -23,6 +23,9 @@
         #stream;
         #controls = true;
         #autoplay = false;
+        #sound = new PpaaaaaFormat.SoundPlayer();
+        #warm = new Map();
+        #warming;
         #loop = false;
         #playing = false;
         #loading = false;
@@ -73,7 +76,7 @@
         }
 
         get version() { return VERSION; }
-        get apiVersion() { return "1.2"; }
+        get apiVersion() { return "1.3"; }
         get formatVersion() { return PpaaaaaFormat.FORMAT_VERSION; }
         get ready() { return !!this.#listeners; }
         get fps() { return this.#source?.fps ?? 0; }
@@ -89,7 +92,7 @@
         }
         get autoplay() { return this.#autoplay; }
         set autoplay(value) { this.#autoplay = flag(value); }
-        get loop() { return this.#loop; }
+        get loop() { return this.#source?.sound?.clips.length ? this.#source.sound.mode !== "once" : this.#loop; }
         set loop(value) { this.#loop = flag(value); }
         get source() { return this.#source; }
         set source(value) {
@@ -223,6 +226,9 @@
 
         #invalidate() {
             ++this.#epoch;
+            for (const {url} of this.#warm.values()) URL.revokeObjectURL(url);
+            this.#warm.clear();
+            this.#warming = null;
             this.#clock.stop();
             if (this.#decoding) URL.revokeObjectURL(this.#decoding);
             this.#decoding = null;
@@ -230,6 +236,9 @@
         }
 
         #reset() {
+            this.#sound.close();
+            this.#sound.prepare(null);
+            this.shadowRoot.getElementById("sound-controls").hidden=true;
             this.#import?.abort();
             this.#import = null;
             this.#invalidate();
@@ -273,11 +282,32 @@
             ui.status.classList.remove("px-error");
             ui.status.textContent = local ? "Проверка файла…" : "Загрузка…";
             try {
-                if (local) this.#import = new AbortController();
+                this.#import = new AbortController();
                 const source = local ? await fromFile(input, this.#import.signal) : input;
                 if (epoch !== this.#epoch) throw abort();
                 check(source);
-                this.#source = source;
+                const sound = source.sound ?? (source.getSound ? await source.getSound(this.#import.signal) : null);
+                if (epoch !== this.#epoch) throw abort();
+                this.#source = sound ? {...source,sound} : source;
+                if (sound) {
+                    const buffers = await PpaaaaaFormat.decodeSound(sound);
+                    if (epoch !== this.#epoch) throw abort();
+                    this.#sound.prepare(sound,buffers,source.frameCount/source.fps);
+                }
+                const controls = this.shadowRoot.getElementById("sound-controls");
+                controls.hidden = !sound?.clips.length;
+                const volume = controls.querySelector("input"), mute = controls.querySelector("button");
+                volume.oninput = () => {
+                    this.#sound.setVolume(Number(volume.value));
+                    mute.textContent = this.#sound.volume ? "♪" : "×";
+                    mute.setAttribute("aria-label",this.#sound.volume ? "Выключить звук" : "Включить звук");
+                };
+                let previous = 1;
+                mute.onclick = () => {
+                    if (+volume.value) previous = +volume.value;
+                    volume.value = +volume.value ? 0 : previous;
+                    volume.oninput();
+                };
                 const frames = stream(source, local, () => {
                     if (frames === this.#stream) {
                         this.#reset();
@@ -305,6 +335,40 @@
             else if (this.autoplay) await this.play();
         }
 
+        async #warmStart(epoch) {
+            // Keep the stream's three-request limit and cap decoded images at 64 MiB.
+            const count = Math.min(10,this.frameCount);
+            const retain = Math.max(1,
+                Math.floor(64 * 1024 * 1024 / (4*this.#source.width*this.#source.height)));
+            let next = 1;
+            const worker = async () => {
+                while (next < count && epoch === this.#epoch) {
+                    const i = next++;
+                    let url;
+                    try {
+                        const {image,background} = await this.#stream.read(i);
+                        if (epoch !== this.#epoch) return;
+                        const frame = new Image();
+                        frame.src = url = URL.createObjectURL(image);
+                        await frame.decode();
+                        if (epoch !== this.#epoch) return;
+                        if (i>=retain) continue;
+                        this.#warm.set(i,{url,frame,image,background});
+                        url = null;
+                    } catch (error) {
+                        if (error?.code === "SOURCE_CHANGED" && epoch === this.#epoch) {
+                            this.#reset();
+                            this.#report("SOURCE_CHANGED","play");
+                        }
+                        // A failed speculative read is retried when displayed.
+                    } finally {
+                        if (url) URL.revokeObjectURL(url);
+                    }
+                }
+            };
+            await Promise.all([worker(),worker(),worker()]);
+        }
+
         async #show(index, operation) {
             const epoch = this.#epoch;
             const ui = this.#ui;
@@ -312,12 +376,16 @@
             try {
                 this.#wait(!tick, tick && !this.#stream.cached(index));
                 if (epoch !== this.#epoch) throw abort();
-                const {image, background} = await this.#stream.read(index);
+                const ready = this.#warm.get(index);
+                this.#warm.delete(index);
+                const {image, background} = ready ?? await this.#stream.read(index);
                 if (epoch !== this.#epoch) throw abort();
-                const frame = new Image();
-                this.#decoding = URL.createObjectURL(image);
-                frame.src = this.#decoding;
-                await frame.decode();
+                this.#decoding = ready?.url ?? URL.createObjectURL(image);
+                if (!ready) {
+                    const frame = new Image();
+                    frame.src = this.#decoding;
+                    await frame.decode();
+                }
                 if (epoch !== this.#epoch) throw abort();
                 ui.image.style.backgroundColor = background;
                 ui.image.src = this.#decoding;
@@ -325,6 +393,7 @@
                 if (this.#visible) URL.revokeObjectURL(this.#visible);
                 this.#visible = this.#decoding;
                 this.#decoding = null;
+                if (tick) this.#sound.sync(index/this.fps);
                 this.#current = index;
                 if (ui.status.textContent !== this.#info) {
                     ui.status.classList.remove("px-error");
@@ -339,7 +408,9 @@
                 ui.slider.disabled = ui.button.disabled = false;
                 ui.slider.value = String(index);
                 ui.counter.textContent = (index + 1) + " / " + this.frameCount;
-                if (this.playing) this.#stream.prefetch(index, this.loop);
+                if (operation === "loadSource" || operation === "loadFile")
+                    this.#warming = this.#warmStart(epoch);
+                if (this.playing && !this.#warming) this.#stream.prefetch(index, this.loop);
                 this.#wait(false, false);
                 if (epoch === this.#epoch) this.#emit("frame", {index});
             } catch (error) {
@@ -359,7 +430,16 @@
             }
         }
 
-        #startClock() {
+        async #startClock() {
+            const epoch = this.#epoch;
+            if (this.#warming) await this.#warming;
+            if (epoch !== this.#epoch || !this.playing) return;
+            this.#warming = null;
+            if (this.#sound.buffer) {
+                await this.#sound.buffer.catch(()=>{});
+                if (epoch!==this.#epoch || !this.playing) return;
+                this.#sound.play(this.#current/this.fps).catch(() => this.#report("INVALID_FILE","play"));
+            }
             this.#clock.stop();
             if (!this.playing) return;
             this.#stream.prefetch(this.#current, this.loop);
@@ -382,6 +462,7 @@
         }
 
         #halt() {
+            this.#sound.pause();
             this.#clock.stop();
             this.#playing = false;
             delete this.#ui.button.dataset.state;
@@ -405,6 +486,7 @@
                 throw this.#report("INVALID_INDEX", "seek");
             this.#invalidate();
             const epoch = this.#epoch;
+            if (this.#source.sound?.mode !== "music") this.#sound.pause();
             await this.#show(index, "seek");
             if (epoch === this.#epoch) this.#startClock();
         }
@@ -412,6 +494,7 @@
         async stop() {
             this.#require("stop", true);
             this.pause();
+            this.#sound.offset=0;
             await this.seek(0);
         }
     }

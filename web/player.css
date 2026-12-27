@@ -119,3 +119,7 @@
 :host(:fullscreen) .panetix-player:not(.show-controls):not(:has(:active)) :is(#controls,.px-footer) {
     opacity:0; pointer-events:none;
 }
+
+#sound-controls:not([hidden]) {display:flex; align-items:center;}
+#volume {width:clamp(35px,8vw,95px);}
+#mute {color:inherit; background:none; border:0; cursor:pointer; font-size:1.2rem;}
