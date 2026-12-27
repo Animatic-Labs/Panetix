@@ -4,13 +4,12 @@ const PanetixTemplate = (() => {
     const template = document.createElement("template");
     template.innerHTML = `
 <section class="panetix-player" data-bs-theme="dark">
-    <h1 class="h3">Panetix <small class="text-muted" id="px-version"></small></h1>
+    <h1 class="h3">Panetix</h1>
     <div id="file-picker">
         <label for="panetix-file" class="form-label">Открыть мульт</label>
         <input id="panetix-file" class="form-control mb-3" type="file">
     </div>
-    <p id="panetix-status" role="status">Выберите файл. Он не отправляется в интернет.</p>
-    <div class="card shadow mb-3">
+    <div class="card">
         <div class="panetix-stage">
             <img id="frame-display" alt="Кадр" class="card-img-top" hidden>
             <span class="panetix-wheel" role="status" aria-label="Загрузка" hidden></span>
@@ -25,10 +24,19 @@ const PanetixTemplate = (() => {
     </div>
     <h2 class="h4" id="panetix-title"></h2>
     <p id="panetix-description"></p>
-    <div class="d-flex align-items-center gap-2 flex-wrap">
+    <p id="panetix-status" role="status">Выберите файл. Он не отправляется в интернет.</p>
+    <div class="px-footer">
         <slot name="actions"></slot>
-        <slot name="statistics"></slot>
+        <div class="px-meta">
+            <small>Panetix <span id="px-version"></span></small>
+            <slot name="statistics"></slot>
+            <button type="button" id="px-fullscreen" hidden>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+            </button>
+        </div>
     </div>
+    <div id="px-notice" role="status"></div>
 </section>`;
     return root => {
         for (const path of ["vendor/bootstrap.min.css", "player.css"]) {

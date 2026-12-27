@@ -57,6 +57,11 @@
             };
             this.#ui.file.accept = PpaaaaaFormat.EXTENSIONS.join(",");
             el("px-version").textContent = VERSION;
+            const stats = root.querySelector('slot[name="statistics"]');
+            const layout = () => root.querySelector(".panetix-player")
+                .classList.toggle("embedded", stats.assignedElements().length > 0);
+            stats.addEventListener("slotchange", layout);
+            layout();
             // Upgrade values assigned before customElements.define.
             for (const key of ["controls","autoplay","loop","source"]) {
                 if (!Object.hasOwn(this, key)) continue;
@@ -101,6 +106,26 @@
             this.#listeners = new AbortController();
             const options = {signal:this.#listeners.signal};
             const {file, slider, button} = this.#ui;
+            const fullscreen = this.shadowRoot.getElementById("px-fullscreen");
+            const notice = this.shadowRoot.getElementById("px-notice");
+            const updateFullscreen = () => {
+                const active = document.fullscreenElement === this;
+                fullscreen.title = active ? "Выйти из полноэкранного режима" : "На весь экран";
+                fullscreen.setAttribute("aria-label", fullscreen.title);
+                fullscreen.setAttribute("aria-pressed", String(active));
+                notice.textContent = "";
+            };
+            fullscreen.hidden = !document.fullscreenEnabled;
+            updateFullscreen();
+            document.addEventListener("fullscreenchange", updateFullscreen, options);
+            fullscreen.addEventListener("click", async () => {
+                try {
+                    if (document.fullscreenElement === this) await document.exitFullscreen();
+                    else await this.requestFullscreen();
+                } catch {
+                    notice.textContent = "Полноэкранный режим недоступен";
+                }
+            }, options);
             file.addEventListener("change", () => {
                 const selected = file.files[0];
                 file.value = "";
@@ -133,6 +158,7 @@
         }
 
         #report(code, operation) {
+            this.#ui.status.classList.add("px-error");
             this.#ui.status.textContent = messages[code];
             this.#emit("error", {code, operation});
             return failure(code);
@@ -197,6 +223,7 @@
             const ui = this.#ui;
             this.#wait(true, false);
             ui.picker.hidden = !local;
+            ui.status.classList.remove("px-error");
             ui.status.textContent = local ? "Проверка файла…" : "Загрузка…";
             try {
                 const source = local ? await fromFile(input) : input;
@@ -248,7 +275,10 @@
                 this.#visible = this.#decoding;
                 this.#decoding = null;
                 this.#current = index;
-                if (ui.status.textContent !== this.#info) ui.status.textContent = this.#info;
+                if (ui.status.textContent !== this.#info) {
+                    ui.status.classList.remove("px-error");
+                    ui.status.textContent = this.#info;
+                }
                 if (this.#retry !== null) ui.button.textContent = "▶ Воспроизвести";
                 this.#retry = null;
                 this.#ended = false;
