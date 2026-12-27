@@ -42,6 +42,7 @@
         #ended = false;
         #retry = null;
         #info = "";
+        #import;
         #ui;
 
         constructor() {
@@ -55,7 +56,7 @@
                 title:el("panetix-title"), description:el("panetix-description"),
                 controls:el("controls"), picker:el("file-picker"), wheel:root.querySelector(".panetix-wheel")
             };
-            this.#ui.file.accept = PpaaaaaFormat.EXTENSIONS.join(",");
+            this.#ui.file.accept = PpaaaaaFormat.FILE_TYPES.join(",");
             el("px-version").textContent = VERSION;
             const stats = root.querySelector('slot[name="statistics"]');
             const layout = () => root.querySelector(".panetix-player")
@@ -72,7 +73,7 @@
         }
 
         get version() { return VERSION; }
-        get apiVersion() { return "1.1"; }
+        get apiVersion() { return "1.2"; }
         get formatVersion() { return PpaaaaaFormat.FORMAT_VERSION; }
         get ready() { return !!this.#listeners; }
         get fps() { return this.#source?.fps ?? 0; }
@@ -187,6 +188,8 @@
         }
 
         #reset() {
+            this.#import?.abort();
+            this.#import = null;
             this.#invalidate();
             this.#source = this.#stream = this.#retry = null;
             this.#current = -1;
@@ -226,7 +229,8 @@
             ui.status.classList.remove("px-error");
             ui.status.textContent = local ? "Проверка файла…" : "Загрузка…";
             try {
-                const source = local ? await fromFile(input) : input;
+                if (local) this.#import = new AbortController();
+                const source = local ? await fromFile(input, this.#import.signal) : input;
                 if (epoch !== this.#epoch) throw abort();
                 check(source);
                 this.#source = source;

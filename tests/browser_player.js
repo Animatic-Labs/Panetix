@@ -20,7 +20,7 @@ async () => {
     URL.createObjectURL = blob => { const url = create(blob); live.add(url); return url; };
     URL.revokeObjectURL = url => { live.delete(url); revoke(url); };
     assert(!document.getElementById("frame-display") && root.mode === "open", "shadow");
-    assert(one.apiVersion === "1.1" && one.formatVersion === "1.0", "version");
+    assert(one.apiVersion === "1.2" && one.formatVersion === "1.0", "version");
     const stats = document.createElement("span");
     stats.slot = "statistics";
     one.append(stats);

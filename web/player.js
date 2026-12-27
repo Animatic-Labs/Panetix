@@ -1,4 +1,4 @@
-/* PX API 1.0. No DOM or network dependency in the frame stream. */
+/* PX API 1.2. No DOM or network dependency in the frame stream. */
 const PanetixEngine = (() => {
     "use strict";
     const VERSION = "1.0.5";
@@ -18,12 +18,12 @@ const PanetixEngine = (() => {
             throw failure("INVALID_SOURCE");
     }
 
-    async function fromFile(file) {
+    async function fromFile(file, signal) {
         if (!(file instanceof File)) throw failure("INVALID_FILE");
         if (file.size > PpaaaaaFormat.LIMITS.archive) throw failure("LIMIT_EXCEEDED");
         let archive;
         try {
-            archive = await PpaaaaaFormat.importFile(file, VERSION);
+            archive = await PpaaaaaFormat.importFile(file, VERSION, undefined, {signal});
         } catch (error) {
             if (error.message.startsWith("Несовместимый формат")) throw failure("UNSUPPORTED_FORMAT");
             if (error.message.includes("лимит")) throw failure("LIMIT_EXCEEDED");
