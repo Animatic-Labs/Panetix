@@ -1,5 +1,5 @@
 .panetix-player {max-width: 760px; margin: 0 auto;}
-.panetix-player #frame-display {width:100%; max-height:65vh; object-fit:contain;}
+.panetix-player #frame-display {display:block; margin:auto; width:min(100%, 65vh * var(--ratio, 1)); height:auto; border-radius:0;}
 .panetix-player #frame-display[hidden] {display:none;}
 .panetix-player #frame-counter {white-space:nowrap;}
 .panetix-player #panetix-description {white-space:pre-wrap; overflow-wrap:anywhere;}
@@ -57,7 +57,9 @@
     background:var(--bs-tertiary-bg);
     border:1px solid var(--bs-border-color);
 }
-.embedded .card {border-radius:.75rem .75rem 0 0;}
+.embedded {max-width:none;}
+.embedded #frame-display {width:100%;}
+.embedded .card {border-radius:0;}
 .embedded .card-footer {background:transparent;}
 .embedded .form-range::-webkit-slider-thumb {background:var(--bs-body-color);}
 .embedded .form-range::-moz-range-thumb {background:var(--bs-body-color);}
@@ -74,11 +76,39 @@
 }
 #px-fullscreen:hover, #px-fullscreen:focus-visible {background:var(--px-accent-color,#0d6efd); color:white;}
 #px-fullscreen[aria-pressed=true] svg {transform:scale(.8);}
+#play-pause-btn {width:2.75rem; height:2.75rem; flex:none; padding:0;}
+#play-pause-btn::before {content:"▶" / ""; }
+#play-pause-btn[data-state="playing"]::before {content:"Ⅱ" / ""; font-weight:bold;}
+#play-pause-btn[data-state="retry"]::before {content:"↻" / "";}
 :host(:fullscreen) .panetix-player {
-    display:flex; flex-direction:column; max-width:none; height:100%; overflow:auto;
-    background:var(--_px-background);
+    position:relative; width:100%; max-width:none; height:100%; overflow:hidden; background:black;
 }
-:host(:fullscreen) .card {flex:1; min-height:10rem;}
-:host(:fullscreen) .panetix-stage {flex:1; position:relative;}
-:host(:fullscreen) #frame-display {position:absolute; inset:0; height:100%; max-height:none;}
-:host(:fullscreen) :is(h1,#file-picker,#panetix-title,#panetix-description,slot[name="actions"]) {display:none;}
+:host(:fullscreen) .card {
+    height:100%; background:black; border:0; border-radius:0;
+}
+:host(:fullscreen) .panetix-stage {display:grid; place-items:center; height:100%; min-height:0;}
+:host(:fullscreen) #frame-display {width:min(100%, 100vh * var(--ratio, 1));}
+:host(:fullscreen) .panetix-player > :not(.card,.px-footer),
+:host(:fullscreen) .px-meta > :not(button),
+:host(:fullscreen) slot,
+:host(:fullscreen) #frame-counter {display:none;}
+:host(:fullscreen) #controls label {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+:host(:fullscreen) #controls,
+:host(:fullscreen) .px-footer {
+    position:absolute; bottom:0; height:4rem; display:flex; align-items:center;
+    padding:0 .5rem; border:0; border-radius:0; background:rgb(0 0 0 / 75%);
+    --bs-body-color:white; --bs-border-color:#999;
+}
+:host(:fullscreen) #controls {left:0; right:3.5rem; gap:.75rem;}
+:host(:fullscreen) #controls > div {flex:1; min-width:0; margin:0!important;}
+:host(:fullscreen) #play-pause-btn {order:-1;}
+:host(:fullscreen) .px-footer {right:0; width:3.5rem;}
+:host(:fullscreen) .px-meta {color:white;}
+:host(:fullscreen) .panetix-player:not(.show-controls):not(:has(:active)) {
+    cursor:none;
+}
+:host(:fullscreen) .panetix-player:not(.show-controls):not(:has(:active)) :is(#controls,.px-footer) {
+    opacity:0; pointer-events:none;
+}

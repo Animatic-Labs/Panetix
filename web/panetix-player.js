@@ -109,7 +109,24 @@
             const {file, slider, button} = this.#ui;
             const fullscreen = this.shadowRoot.getElementById("px-fullscreen");
             const notice = this.shadowRoot.getElementById("px-notice");
+            const panel = this.shadowRoot.querySelector(".panetix-player");
+            let timer;
+            const hide = () => {
+                clearTimeout(timer);
+                panel.classList.remove("show-controls");
+            };
+            const reveal = () => {
+                if (document.fullscreenElement !== this) return;
+                clearTimeout(timer);
+                panel.classList.add("show-controls");
+                timer = setTimeout(hide, 2000);
+            };
+            for (const event of ["pointermove", "pointerdown", "pointerup", "keydown", "focusin"]) {
+                this.addEventListener(event, reveal, options);
+            }
+            options.signal.addEventListener("abort", hide, {once:true});
             const updateFullscreen = () => {
+                hide();
                 const active = document.fullscreenElement === this;
                 fullscreen.title = active ? "Выйти из полноэкранного режима" : "На весь экран";
                 fullscreen.setAttribute("aria-label", fullscreen.title);
@@ -197,13 +214,15 @@
             this.#playing = this.#ended = false;
             const ui = this.#ui;
             ui.image.hidden = true;
+            this.shadowRoot.querySelector(".panetix-player").style.removeProperty("--ratio");
             ui.picker.hidden = false;
             ui.image.removeAttribute("src");
             if (this.#visible) URL.revokeObjectURL(this.#visible);
             this.#visible = null;
             ui.slider.max = ui.slider.value = "0";
             ui.slider.disabled = ui.button.disabled = true;
-            ui.button.textContent = "▶ Воспроизвести";
+            delete ui.button.dataset.state;
+            ui.button.firstElementChild.textContent = "Воспроизвести";
             ui.counter.textContent = "0 / 0";
             ui.title.textContent = ui.description.textContent = "";
             ui.status.textContent = "Выберите файл. Он не отправляется в интернет.";
@@ -242,6 +261,9 @@
                 });
                 this.#stream = frames;
                 ui.slider.max = String(this.frameCount - 1);
+                this.shadowRoot.querySelector(".panetix-player").style.setProperty(
+                    "--ratio", String(source.width / source.height)
+                );
                 ui.title.textContent = source.metadata?.title ?? "";
                 ui.description.textContent = source.metadata?.description ?? "";
                 this.#info = this.frameCount + " кадров · " + this.fps + " FPS · " +
@@ -283,7 +305,10 @@
                     ui.status.classList.remove("px-error");
                     ui.status.textContent = this.#info;
                 }
-                if (this.#retry !== null) ui.button.textContent = "▶ Воспроизвести";
+                if (this.#retry !== null) {
+                    delete ui.button.dataset.state;
+                    ui.button.firstElementChild.textContent = "Воспроизвести";
+                }
                 this.#retry = null;
                 this.#ended = false;
                 ui.slider.disabled = ui.button.disabled = false;
@@ -302,7 +327,8 @@
                     this.#wait(false, false);
                     this.pause();
                     this.#retry = index;
-                    ui.button.textContent = "Повторить";
+                    ui.button.dataset.state = "retry";
+                    ui.button.firstElementChild.textContent = "Повторить";
                 }
                 throw this.#report(code, operation);
             }
@@ -324,7 +350,8 @@
                 if (frames !== this.#stream) throw abort();
             }
             this.#playing = true;
-            this.#ui.button.textContent = "⏸ Пауза";
+            this.#ui.button.dataset.state = "playing";
+            this.#ui.button.firstElementChild.textContent = "Пауза";
             if (!this.loading) this.#startClock();
             this.#emit("play", {index:this.#current});
         }
@@ -332,7 +359,8 @@
         #halt() {
             this.#clock.stop();
             this.#playing = false;
-            this.#ui.button.textContent = "▶ Воспроизвести";
+            delete this.#ui.button.dataset.state;
+            this.#ui.button.firstElementChild.textContent = "Воспроизвести";
         }
 
         pause() {

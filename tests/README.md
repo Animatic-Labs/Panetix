@@ -11,6 +11,8 @@ python scripts/sync_format.py --check --locked
 каталоги и имитация чтения объектов Git. Перед выпуском выполните также
 [сверку с реальным источником](../README.md#синхронизация-формата).
 
+Запустите `python tests/browser_player.py`. При поддержке Fullscreen API проверяются размеры квадратного кадра, чёрный фон, появление панели по событиям мыши и касания, скрытие через 2 секунды и выход из режима.
+
 В браузерных тестах по умолчанию используется Chrome. Для Edge укажите в PowerShell `$env:TEST_BROWSER = "msedge"`, для Firefox - `$env:TEST_BROWSER = "firefox"` после `python -m playwright install firefox`. Для возврата к Chrome задайте `$env:TEST_BROWSER = "chrome"`. Проверка file:// выполняется с отключённой сетью, затем проверяется HTTP через 127.0.0.1.
 
 Для проверки совместимости в Ppaaaaa выполните `python manage.py test cartoons.tests.format_matrix` с Node.js и обоими доверенными соседними клонами. Команда `python cartoons/tests/browser_smoke.py --offline --working --channel firefox` проверяет рабочие копии обоих компонентов. Без `--working` запускаются закреплённые версии.

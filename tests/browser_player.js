@@ -88,6 +88,31 @@ async () => {
     assert(one.loading, "loading");
     await one.loadSource(src);
     await slow;
+    one.append(stats);
+    one.style.width = "900px";
+    await image.decode();
+    assert(root.querySelector(".card").offsetWidth === 900, "embedded width");
+    assert(image.offsetWidth === 898, "frame fills card between borders");
+    one.style.removeProperty("width");
+    assert(image.offsetWidth === image.offsetHeight, "square frame");
+    if (document.fullscreenEnabled) {
+        await one.requestFullscreen();
+        const controls = root.getElementById("controls");
+        const visible = () => getComputedStyle(controls).opacity === "1";
+        const size = Math.min(innerWidth, innerHeight);
+        assert(image.offsetWidth === size && image.offsetHeight === size, "fullscreen fit");
+        assert(getComputedStyle(root.querySelector(".card")).backgroundColor === "rgb(0, 0, 0)", "black bars");
+        await new Promise(resolve => setTimeout(resolve, 150));
+        one.dispatchEvent(new PointerEvent("pointermove"));
+        assert(visible(), "mouse controls");
+        await new Promise(resolve => setTimeout(resolve, 2100));
+        assert(!visible() && image.offsetHeight === size, "idle controls");
+        one.dispatchEvent(new PointerEvent("pointerdown", {pointerType:"touch"}));
+        assert(visible(), "touch controls");
+        await document.exitFullscreen();
+        assert(visible(), "controls after exit");
+    }
+    stats.remove();
     assert(signal.aborted, "abort");
     late({...frame, background:"#000000"});
     await one.seek(1);
