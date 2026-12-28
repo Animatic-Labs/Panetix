@@ -20,7 +20,7 @@ async () => {
     URL.createObjectURL = blob => { const url = create(blob); live.add(url); return url; };
     URL.revokeObjectURL = url => { live.delete(url); revoke(url); };
     assert(!document.getElementById("frame-display") && root.mode === "open", "shadow");
-    assert(one.apiVersion === "1.3" && one.formatVersion === "1.1", "version");
+    assert(one.apiVersion === "1.3" && one.formatVersion === "1.2", "version");
     const stats = document.createElement("span");
     stats.slot = "statistics";
     one.append(stats);
@@ -46,7 +46,7 @@ async () => {
     const archive = await PpaaaaaFormat.exportFile({
         title:"<b>Мульт</b>", description:"Текст", tags:[], fps:20, width:1, height:1,
         frame_backgrounds:["#000000","#ffffff"]
-    }, [blob,blob], {name:"Test", version:"1.1.0"});
+    }, [blob,blob], {name:"Test", version:"1.2.0"});
     const once = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, {once:true}));
     for (const ext of PpaaaaaFormat.EXTENSIONS) {
         const dt = new DataTransfer();

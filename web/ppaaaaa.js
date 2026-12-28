@@ -1,7 +1,7 @@
 /* Ppaaaaa format codec, shared with Panetix. See FORMAT.md. */
 (function (root) {
     "use strict";
-    const FORMAT_VERSION = "1.1";
+    const FORMAT_VERSION = "1.2";
     const MiB = 1024 * 1024;
     const LIMITS = Object.freeze({archive: 256 * MiB, total: 256 * MiB,
         metadata: 256 * 1024, frame: 32 * MiB, preview: 8 * MiB, count: 5000,
@@ -147,8 +147,27 @@
             }
         }
     }
+    const blends = Object.freeze(["source-over","multiply","screen","overlay","darken","lighten","difference","lighter"]);
+    async function validateLayers(data,meta) {
+        const {stack,rows} = data ?? {};
+        assert(Array.isArray(stack) && stack.length >= 1 && stack.length <= 16 &&
+            stack.every(l => l && typeof l.name === "string" && l.name.trim() && l.name.length <= 60 &&
+                typeof l.visible === "boolean" && typeof l.locked === "boolean" &&
+                Number.isInteger(l.opacity) && l.opacity >= 0 && l.opacity <= 100 && blends.includes(l.blend)) &&
+            Array.isArray(rows) && rows.length === meta.frame_count,"Некорректные слои");
+        const checked = new Set();
+        for (const row of rows) {
+            assert(Array.isArray(row) && row.length === stack.length,"Неверное число слоёв");
+            for (const cell of row) {
+                if (cell === null || checked.has(cell)) continue;
+                await validateFrame(fromDataURL(cell),meta.width,meta.height);
+                checked.add(cell);
+            }
+        }
+    }
+
     function allowedName(name) {
-        return /^frames\/[0-9]{6}\.webp$/.test(name) || /^audio\/[0-9]{3}\.bin$/.test(name) || name === "metadata.json" || name === "preview.gif" || /^frames\/[0-9]{6}\.png$/.test(name);
+        return name === "layers.json" || /^frames\/[0-9]{6}\.webp$/.test(name) || /^audio\/[0-9]{3}\.bin$/.test(name) || name === "metadata.json" || name === "preview.gif" || /^frames\/[0-9]{6}\.png$/.test(name);
     }
     function entryLimit(name) {
         if (name.startsWith("audio/")) return 64 * MiB;
@@ -481,7 +500,7 @@
         const metadata = validateMetadata(JSON.parse(dec.decode(await zip.get("metadata.json"))),program);
         const audio = metadata.sound;
         const count = audio?.files ?? 0;
-        assert(audio === undefined || (metadata.format_version === "1.1" && Number.isInteger(count) &&
+        assert(audio === undefined || (metadata.format_version !== "1.0" && Number.isInteger(count) &&
             count >= 0 && count <= 128 && audio.files === count), "Неверные данные звука");
         if (audio) {
             audio.files = [];
@@ -493,14 +512,21 @@
             }
             checkSound(audio);
         }
-        const expected = metadata.frame_count+count+1+Number(zip.entries.has("preview.gif"));
+        assert(!("layers" in metadata), "Слои должны храниться отдельно");
+        const layered = zip.entries.has("layers.json");
+        if (layered) {
+            assert(metadata.format_version === "1.2","Версия без слоёв");
+            metadata.layers = JSON.parse(dec.decode(await zip.get("layers.json")));
+            await validateLayers(metadata.layers,metadata);
+        }
+        const expected = Number(layered)+metadata.frame_count+count+1+Number(zip.entries.has("preview.gif"));
         assert(zip.entries.size === expected, "Количество файлов не соответствует метаданным");
         const frames = [];
         let decodedSize = 0;
         for (let i = 0; i < metadata.frame_count; i++) {
             options.signal?.throwIfAborted();
             const webp = frameName(i).replace(".png",".webp");
-            if (metadata.format_version === "1.1" && zip.entries.has(webp)) {
+            if (metadata.format_version !== "1.0" && zip.entries.has(webp)) {
                 const bytes = await zip.get(webp);
                 const canvas = await decodeLossless(bytes,metadata.width,metadata.height);
                 const png = await new Promise(resolve=>canvas.toBlob(resolve));
@@ -586,8 +612,17 @@
         }, editor?.version);
         const files = m.sound ? checkSound(m.sound).files : [];
         if (m.sound) m.sound = {...m.sound,files:files.length};
+        const layers = m.layers;
+        delete m.layers;
         const entries = [["metadata.json",enc.encode(JSON.stringify(m))]];
         let total = entries[0][1].length;
+        if (layers) {
+            const bytes = enc.encode(JSON.stringify(layers));
+            assert(bytes.length <= LIMITS.frame,"Слои занимают больше 32 МиБ");
+            await validateLayers(layers,m);
+            entries.push(["layers.json",bytes]);
+            total += bytes.length;
+        }
         for (const [i,file] of files.entries()) {
             entries.push([audioName(i),new Uint8Array(await file.arrayBuffer())]);
             total += file.size;
@@ -741,7 +776,7 @@
         }
     }
 
-    const api = Object.freeze({decodeLossless,checkSound,decodeSound,mix,SoundPlayer,FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,validateFrame,importFile,exportFile,exportGif,fromDataURL,toDataURL,EXTENSIONS,FILE_TYPES,downloadName,download});
+    const api = Object.freeze({blends,validateLayers,decodeLossless,checkSound,decodeSound,mix,SoundPlayer,FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,validateFrame,importFile,exportFile,exportGif,fromDataURL,toDataURL,EXTENSIONS,FILE_TYPES,downloadName,download});
     root.PpaaaaaFormat = api;
     if (typeof module !== "undefined") module.exports = api;
 })(globalThis);

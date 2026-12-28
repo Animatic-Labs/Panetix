@@ -1,7 +1,7 @@
 /* PX API 1.2. No DOM or network dependency in the frame stream. */
 const PanetixEngine = (() => {
     "use strict";
-    const VERSION = "1.1.0";
+    const VERSION = "1.2.0";
     const failure = code => Object.assign(new Error(code), {code});
     const abort = () => new DOMException("Отменено", "AbortError");
 
