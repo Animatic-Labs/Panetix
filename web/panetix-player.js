@@ -105,10 +105,87 @@
             else this.loadSource(value).catch(() => {});
         }
 
+        #restoreVolume = () => {};
+
+        #setupVolume(options) {
+            const group = this.shadowRoot.getElementById("sound-controls");
+            const mute = group.querySelector("button");
+            const range = group.querySelector("input");
+            const popup = group.querySelector("#volume-panel");
+            const key = "panetix.volume.v1";
+            let level = 1, muted = false, touch = false;
+            const show = open => {
+                popup.hidden = !open;
+                mute.setAttribute("aria-expanded",String(open));
+            };
+            const apply = () => {
+                const value = muted ? 0 : level;
+                this.#sound.setVolume(value);
+                range.value = String(value);
+                range.setAttribute("aria-valuetext",Math.round(value*100)+"%");
+                mute.setAttribute("aria-pressed",String(muted));
+                mute.setAttribute("aria-label",muted ? "Включить звук" : "Выключить звук");
+            };
+            this.#restoreVolume = () => {
+                show(false);
+                try {
+                    const state = JSON.parse(localStorage.getItem(key));
+                    if (Number.isFinite(state?.level) && state.level>0 && state.level<=1 &&
+                        typeof state.muted==="boolean") {
+                        level=state.level;
+                        muted=state.muted;
+                    }
+                } catch { /* Storage may be disabled or malformed. */ }
+                apply();
+            };
+            const save = () => {
+                apply();
+                try { localStorage.setItem(key,JSON.stringify({level,muted})); }
+                catch { /* Keep the current setting in this player. */ }
+            };
+            this.#restoreVolume();
+            range.addEventListener("input",()=>{
+                muted = range.valueAsNumber===0;
+                if (!muted) level=range.valueAsNumber;
+                save();
+            },options);
+            mute.addEventListener("pointerdown",e=>{touch=e.pointerType==="touch";},options);
+            mute.addEventListener("click",e=>{
+                if (touch && e.detail && popup.hidden) show(true);
+                else {
+                    muted=!muted;
+                    save();
+                }
+                touch=false;
+            },options);
+            group.addEventListener("pointerenter",e=>{
+                if (e.pointerType!=="touch") show(true);
+            },options);
+            group.addEventListener("pointerleave",e=>{
+                if (e.pointerType!=="touch" && !range.matches(":active")) show(false);
+            },options);
+            mute.addEventListener("focus",()=>{if (mute.matches(":focus-visible") && !touch) show(true);},options);
+            group.addEventListener("focusout",e=>{if (!group.contains(e.relatedTarget)) show(false);},options);
+            group.addEventListener("keydown",e=>{
+                if (e.key==="Escape") {
+                    mute.focus();
+                    show(false);
+                }
+                if (e.target===range) e.stopPropagation();
+            },options);
+            document.addEventListener("pointerdown",e=>{
+                if (!e.composedPath().includes(group)) show(false);
+            },{...options,capture:true});
+            window.addEventListener("storage",e=>{
+                if (e.key===key) this.#restoreVolume();
+            },options);
+        }
+
         connectedCallback() {
             if (this.ready) return;
             this.#listeners = new AbortController();
             const options = {signal:this.#listeners.signal};
+            this.#setupVolume(options);
             const {file, slider, button} = this.#ui;
             const fullscreen = this.shadowRoot.getElementById("px-fullscreen");
             const notice = this.shadowRoot.getElementById("px-notice");
@@ -131,6 +208,12 @@
             const updateFullscreen = () => {
                 hide();
                 const active = document.fullscreenElement === this;
+                const group = this.shadowRoot.getElementById("sound-controls");
+                const target = panel.querySelector(active ? ".card" : "#controls");
+                if (group.parentElement!==target) {
+                    target.append(group);
+                    this.#restoreVolume();
+                }
                 fullscreen.title = active ? "Выйти из полноэкранного режима" : "На весь экран";
                 fullscreen.setAttribute("aria-label", fullscreen.title);
                 fullscreen.setAttribute("aria-pressed", String(active));
@@ -296,18 +379,7 @@
                 }
                 const controls = this.shadowRoot.getElementById("sound-controls");
                 controls.hidden = !sound?.clips.length;
-                const volume = controls.querySelector("input"), mute = controls.querySelector("button");
-                volume.oninput = () => {
-                    this.#sound.setVolume(Number(volume.value));
-                    mute.textContent = this.#sound.volume ? "♪" : "×";
-                    mute.setAttribute("aria-label",this.#sound.volume ? "Выключить звук" : "Включить звук");
-                };
-                let previous = 1;
-                mute.onclick = () => {
-                    if (+volume.value) previous = +volume.value;
-                    volume.value = +volume.value ? 0 : previous;
-                    volume.oninput();
-                };
+                this.#restoreVolume();
                 const frames = stream(source, local, () => {
                     if (frames === this.#stream) {
                         this.#reset();

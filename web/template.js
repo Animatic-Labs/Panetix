@@ -16,14 +16,24 @@ const PanetixTemplate = (() => {
         </div>
         <div class="card-footer" id="controls">
             <button type="button" id="play-pause-btn" disabled><span class="visually-hidden">Воспроизвести</span></button>
-            <span id="sound-controls" hidden>
-                <button type="button" id="mute" aria-label="Выключить звук">♪</button>
-                <input type="range" min="0" max="1" step=".01" value="1" id="volume" aria-label="Громкость">
-            </span>
             <div class="d-flex align-items-center gap-2">
                 <label for="frame-slider">Кадр</label><input type="range" id="frame-slider" class="form-range" min="0" max="0" value="0" disabled>
                 <span id="frame-counter">0 / 0</span>
             </div>
+            <span id="sound-controls" hidden>
+                <button type="button" id="mute" aria-label="Выключить звук" aria-controls="volume-panel">
+                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor"/>
+                        <path class="waves" d="M15.5 8.5a5 5 0 0 1 0 7M18 5.5a9 9 0 0 1 0 13"/>
+                        <path class="silent" d="m16 10 5 5m0-5-5 5"/>
+                    </svg>
+                </button>
+                <span id="volume-panel" hidden>
+                    <input type="range" min="0" max="1" step=".01" value="1" id="volume"
+                           aria-label="Громкость" aria-orientation="vertical">
+                </span>
+            </span>
         </div>
     </div>
     <h2 class="h4" id="panetix-title"></h2>
