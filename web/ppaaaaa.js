@@ -662,7 +662,8 @@
     }
 
     function mix(sound, buffers, seconds) {
-        const duration = Math.min(seconds ?? Infinity,Math.max(...sound.clips.map(c=>c.at+c.length)));
+        const end = Math.max(...sound.clips.map(c=>c.at+c.length));
+        const duration = seconds === undefined ? end : Math.min(seconds,Math.max(1,end));
         const ctx = new OfflineAudioContext(2, Math.max(1,Math.ceil(Math.min(1800,duration) * 44100)), 44100);
         for (const c of sound.clips) {
             if (c.muted || c.at >= duration) continue;
@@ -686,6 +687,7 @@
             this.pause();
             this.offset = 0;
             this.mode = sound?.mode;
+            this.seconds = seconds;
             this.buffer = sound?.clips.length ? mix(sound,buffers,sound.mode === "music" ? undefined : seconds) : null;
             this.buffer?.catch(() => {});
         }
@@ -700,7 +702,8 @@
             if (token !== this.token) return;
             const src = this.src = ctx.createBufferSource();
             src.buffer = buffer;
-            src.loop = !sample && this.mode === "music";
+            src.loop = !sample && (this.mode==="music" ||
+                (this.mode==="loop" && Math.abs(buffer.duration-this.seconds)<.0001));
             this.gain = ctx.createGain();
             this.gain.gain.value = this.volume;
             src.connect(this.gain).connect(destination ?? ctx.destination);
