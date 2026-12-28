@@ -96,9 +96,19 @@ async () => {
     one.style.removeProperty("width");
     assert(image.offsetWidth === image.offsetHeight, "square frame");
     if (document.fullscreenEnabled) {
+        const entered = once(document, "fullscreenchange");
         await one.requestFullscreen();
+        await entered;
         const controls = root.getElementById("controls");
+        const fullscreen = root.getElementById("px-fullscreen");
         const visible = () => getComputedStyle(controls).opacity === "1";
+        const exitClickable = () => {
+            const box = fullscreen.getBoundingClientRect();
+            return fullscreen.contains(root.elementFromPoint(
+                box.x + box.width / 2, box.y + box.height / 2
+            ));
+        };
+        assert(visible() && exitClickable(), "controls on fullscreen entry");
         const size = Math.min(innerWidth, innerHeight);
         assert(image.offsetWidth === size && image.offsetHeight === size, "fullscreen fit");
         assert(getComputedStyle(root.querySelector(".card")).backgroundColor === "rgb(0, 0, 0)", "black bars");
@@ -106,9 +116,9 @@ async () => {
         one.dispatchEvent(new PointerEvent("pointermove"));
         assert(visible(), "mouse controls");
         await new Promise(resolve => setTimeout(resolve, 2100));
-        assert(!visible() && image.offsetHeight === size, "idle controls");
+        assert(!visible() && !exitClickable() && image.offsetHeight === size, "idle controls");
         one.dispatchEvent(new PointerEvent("pointerdown", {pointerType:"touch"}));
-        assert(visible(), "touch controls");
+        assert(visible() && exitClickable(), "touch controls");
         await document.exitFullscreen();
         assert(visible(), "controls after exit");
     }

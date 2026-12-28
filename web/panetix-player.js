@@ -220,8 +220,9 @@
             }
             options.signal.addEventListener("abort", hide, {once:true});
             const updateFullscreen = () => {
-                hide();
                 const active = document.fullscreenElement === this;
+                if (active) reveal();
+                else hide();
                 const group = this.shadowRoot.getElementById("sound-controls");
                 const target = panel.querySelector(active ? ".card" : "#controls");
                 if (group.parentElement!==target) {
