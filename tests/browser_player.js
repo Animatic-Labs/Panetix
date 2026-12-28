@@ -20,7 +20,7 @@ async () => {
     URL.createObjectURL = blob => { const url = create(blob); live.add(url); return url; };
     URL.revokeObjectURL = url => { live.delete(url); revoke(url); };
     assert(!document.getElementById("frame-display") && root.mode === "open", "shadow");
-    assert(one.apiVersion === "1.2" && one.formatVersion === "1.0", "version");
+    assert(one.apiVersion === "1.3" && one.formatVersion === "1.2", "version");
     const stats = document.createElement("span");
     stats.slot = "statistics";
     one.append(stats);
@@ -46,7 +46,7 @@ async () => {
     const archive = await PpaaaaaFormat.exportFile({
         title:"<b>Мульт</b>", description:"Текст", tags:[], fps:20, width:1, height:1,
         frame_backgrounds:["#000000","#ffffff"]
-    }, [blob,blob], {name:"Test", version:"1.0.0"});
+    }, [blob,blob], {name:"Test", version:"1.2.0"});
     const once = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, {once:true}));
     for (const ext of PpaaaaaFormat.EXTENSIONS) {
         const dt = new DataTransfer();
@@ -118,19 +118,26 @@ async () => {
     await one.seek(1);
     assert(one.currentFrame === 1 && two.currentFrame === 0, "isolation");
     await one.stop();
-    let failed = false;
+    let attempts = 0;
     await one.loadSource({...src, async getFrame(i) {
-        if (i && !failed) {
-            failed = true;
+        if (i && ++attempts <= 2) {
             throw new Error("temporary");
         }
         return frame;
     }});
+    await new Promise(resolve=>setTimeout(resolve,30));
+    assert(attempts===1,"initial prefetch");
     await rejects(one.seek(1), "FRAME_LOAD_FAILED");
     await one.play();
     one.pause();
     assert(one.currentFrame === 1, "retry");
     const stream = {...src, frameCount:52, getFrame:(i,s) => i === 1 ? blocked(i,s) : Promise.resolve(frame)};
+    await one.loadSource(stream);
+    const wheel = root.querySelector(".panetix-wheel");
+    await one.play();
+    assert(one.currentFrame===0 && one.buffering && !wheel.hidden, "startup spinner");
+    one.pause();
+    assert(!one.buffering && wheel.hidden, "cancel startup");
     await one.loadSource(stream);
     const old = rejects(one.seek(1), "AbortError");
     await Promise.resolve();
@@ -157,6 +164,8 @@ async () => {
     one.autoplay = true;
     await one.loadSource(src);
     assert(one.playing, "autoplay");
+    await once(one,"px-frame");
+    assert(!one.buffering && wheel.hidden, "spinner hidden during playback");
     one.remove();
     assert(!one.ready && !one.playing && live.size === 0, "cleanup");
 }

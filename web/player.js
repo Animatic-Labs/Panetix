@@ -1,7 +1,7 @@
 /* PX API 1.2. No DOM or network dependency in the frame stream. */
 const PanetixEngine = (() => {
     "use strict";
-    const VERSION = "1.0.6";
+    const VERSION = "1.2.0";
     const failure = code => Object.assign(new Error(code), {code});
     const abort = () => new DOMException("Отменено", "AbortError");
 
@@ -32,7 +32,7 @@ const PanetixEngine = (() => {
         const {metadata:m, frames} = archive;
         return {
             width:m.width, height:m.height, frameCount:m.frame_count, fps:m.fps,
-            metadata:{title:m.title, description:m.description, tags:m.tags},
+            sound:m.sound, metadata:{title:m.title, description:m.description, tags:m.tags},
             async getFrame(index, signal) {
                 signal.throwIfAborted();
                 if (!Number.isInteger(index) || !frames[index]) throw new RangeError();

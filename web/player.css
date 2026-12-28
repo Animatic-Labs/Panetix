@@ -113,9 +113,37 @@
 :host(:fullscreen) #controls {left:0; right:3.5rem;}
 :host(:fullscreen) .px-footer {right:0; width:3.5rem;}
 :host(:fullscreen) .px-meta {color:white;}
-:host(:fullscreen) .panetix-player:not(.show-controls):not(:has(:active)) {
+:host(:fullscreen) .panetix-player:not(.show-controls):not(:has(:active,#sound-controls:hover)) {
     cursor:none;
 }
 :host(:fullscreen) .panetix-player:not(.show-controls):not(:has(:active)) :is(#controls,.px-footer) {
     opacity:0; pointer-events:none;
+}
+
+#sound-controls {position:relative; flex:none; z-index:3; color:var(--bs-body-color);}
+#mute {
+    display:grid; place-items:center; width:2.25rem; height:2.25rem;
+    color:inherit; background:none; border:0; border-radius:50%; cursor:pointer;
+}
+#mute:is(:hover,:focus-visible) {background:color-mix(in srgb,currentColor 12%,transparent);}
+#mute[aria-pressed=true] .waves, #mute:not([aria-pressed=true]) .silent {display:none;}
+#volume-panel:not([hidden]) {
+    position:absolute; bottom:100%; left:50%; transform:translateX(-50%);
+    display:grid; place-items:center; padding:.75rem .4rem;
+    width:2.5rem; border-radius:1.25rem; background:#20242c;
+    box-shadow:0 3px 14px #0004; border:1px solid #ffffff26;
+}
+#volume {
+    writing-mode:vertical-lr; direction:rtl; width:1.5rem;
+    height:clamp(4rem,16vh,7rem); margin:0; cursor:pointer;
+    accent-color:var(--px-accent-color,#69aaff); touch-action:none;
+}
+.embedded .card:has(#volume-panel:not([hidden])) {overflow:visible;}
+:host(:fullscreen) .card > #sound-controls {
+    position:absolute; right:max(1rem,env(safe-area-inset-right)); top:50%;
+    transform:translateY(-50%); color:white; background:#000a; border-radius:50%;
+}
+:host(:fullscreen) #volume {height:min(7rem,calc(50vh - 3.25rem));}
+@media (pointer:coarse) {
+    #mute {width:2.75rem; height:2.75rem;}
 }
