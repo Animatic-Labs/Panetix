@@ -133,6 +133,12 @@ async () => {
     assert(one.currentFrame === 1, "retry");
     const stream = {...src, frameCount:52, getFrame:(i,s) => i === 1 ? blocked(i,s) : Promise.resolve(frame)};
     await one.loadSource(stream);
+    const wheel = root.querySelector(".panetix-wheel");
+    await one.play();
+    assert(one.currentFrame===0 && one.buffering && !wheel.hidden, "startup spinner");
+    one.pause();
+    assert(!one.buffering && wheel.hidden, "cancel startup");
+    await one.loadSource(stream);
     const old = rejects(one.seek(1), "AbortError");
     await Promise.resolve();
     await one.seek(44);
@@ -158,6 +164,8 @@ async () => {
     one.autoplay = true;
     await one.loadSource(src);
     assert(one.playing, "autoplay");
+    await once(one,"px-frame");
+    assert(!one.buffering && wheel.hidden, "spinner hidden during playback");
     one.remove();
     assert(!one.ready && !one.playing && live.size === 0, "cleanup");
 }

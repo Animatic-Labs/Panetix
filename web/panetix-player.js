@@ -106,6 +106,15 @@
         }
 
         #restoreVolume = () => {};
+        #refreshVolume = () => {};
+
+        #startSound() {
+            const playback = this.#sound.play(this.#current/this.fps);
+            this.#refreshVolume();
+            playback.then(this.#refreshVolume, () => {
+                if (this.playing) this.#report("INVALID_FILE","play");
+            });
+        }
 
         #setupVolume(options) {
             const group = this.shadowRoot.getElementById("sound-controls");
@@ -118,13 +127,15 @@
                 popup.hidden = !open;
                 mute.setAttribute("aria-expanded",String(open));
             };
-            const apply = () => {
+            const blocked = () => this.playing && this.#sound.ctx?.state === "suspended";
+            const apply = this.#refreshVolume = () => {
                 const value = muted ? 0 : level;
                 this.#sound.setVolume(value);
                 range.value = String(value);
                 range.setAttribute("aria-valuetext",Math.round(value*100)+"%");
-                mute.setAttribute("aria-pressed",String(muted));
-                mute.setAttribute("aria-label",muted ? "Включить звук" : "Выключить звук");
+                const silent = muted || blocked();
+                mute.setAttribute("aria-pressed",String(silent));
+                mute.setAttribute("aria-label",silent ? "Включить звук" : "Выключить звук");
             };
             this.#restoreVolume = () => {
                 show(false);
@@ -148,13 +159,16 @@
                 muted = range.valueAsNumber===0;
                 if (!muted) level=range.valueAsNumber;
                 save();
+                if (!muted && blocked()) this.#startSound();
             },options);
             mute.addEventListener("pointerdown",e=>{touch=e.pointerType==="touch";},options);
             mute.addEventListener("click",e=>{
                 if (touch && e.detail && popup.hidden) show(true);
+                else if (blocked() && !muted) this.#startSound();
                 else {
                     muted=!muted;
                     save();
+                    if (!muted && blocked()) this.#startSound();
                 }
                 touch=false;
             },options);
@@ -465,7 +479,7 @@
                 if (this.#visible) URL.revokeObjectURL(this.#visible);
                 this.#visible = this.#decoding;
                 this.#decoding = null;
-                if (tick) this.#sound.sync(index/this.fps);
+                if (tick && this.#sound.ctx?.state==="running") this.#sound.sync(index/this.fps);
                 this.#current = index;
                 if (ui.status.textContent !== this.#info) {
                     ui.status.classList.remove("px-error");
@@ -504,16 +518,18 @@
 
         async #startClock() {
             const epoch = this.#epoch;
+            if (this.#warming || this.#sound.buffer) this.#wait(false,true);
             if (this.#warming) await this.#warming;
             if (epoch !== this.#epoch || !this.playing) return;
             this.#warming = null;
             if (this.#sound.buffer) {
                 await this.#sound.buffer.catch(()=>{});
                 if (epoch!==this.#epoch || !this.playing) return;
-                this.#sound.play(this.#current/this.fps).catch(() => this.#report("INVALID_FILE","play"));
+                this.#startSound();
             }
+            this.#wait(false,false);
+            if (epoch!==this.#epoch || !this.playing) return;
             this.#clock.stop();
-            if (!this.playing) return;
             this.#stream.prefetch(this.#current, this.loop);
             this.#clock.start();
         }
@@ -537,6 +553,7 @@
             this.#sound.pause();
             this.#clock.stop();
             this.#playing = false;
+            this.#refreshVolume();
             delete this.#ui.button.dataset.state;
             this.#ui.button.firstElementChild.textContent = "Воспроизвести";
         }
