@@ -87,6 +87,7 @@ GET с параметрами index (номер кадра с нуля), version
 - `web/panetix-player.js` - регистрация элемента, управление экземпляром и события.
 - `web/ppaaaaa.js` - копия эталонного модуля из AnimateFX.
 - `tests/` - [проверки формата и браузерные сценарии](tests/README.md) для Chrome, Edge и Firefox. Запуск: `node --test tests/*.cjs` (Node.js 24).
+- `fuzz/` - [цели Jazzer.js](fuzz/README.md) для кодека: архив целиком и метаданные.
 
 ## Синхронизация формата
 
