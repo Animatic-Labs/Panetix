@@ -20,7 +20,7 @@ async () => {
     URL.createObjectURL = blob => { const url = create(blob); live.add(url); return url; };
     URL.revokeObjectURL = url => { live.delete(url); revoke(url); };
     assert(!document.getElementById("frame-display") && root.mode === "open", "shadow");
-    assert(one.apiVersion === "1.3" && one.formatVersion === "1.2", "version");
+    assert(one.apiVersion === "1.4" && one.formatVersion === "1.3", "version");
     const stats = document.createElement("span");
     stats.slot = "statistics";
     one.append(stats);
@@ -45,8 +45,8 @@ async () => {
     const src = {width:1, height:1, frameCount:2, fps:20, async getFrame() { return frame; }};
     const archive = await PpaaaaaFormat.exportFile({
         title:"<b>Мульт</b>", description:"Текст", tags:[], fps:20, width:1, height:1,
-        frame_backgrounds:["#000000","#ffffff"]
-    }, [blob,blob], {name:"Test", version:"1.2.0"});
+        frame_backgrounds:["#123456","#ffffff"]
+    }, [blob,blob], {name:"Test", version:"1.3.0"});
     const once = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, {once:true}));
     for (const ext of PpaaaaaFormat.EXTENSIONS) {
         const dt = new DataTransfer();
@@ -58,7 +58,7 @@ async () => {
         assert(event.composed && event.bubbles && !event.cancelable, "event");
         assert(one.currentFrame === 0 && one.frameCount === 2 && !one.playing, ext);
         assert(root.getElementById("panetix-title").textContent === "<b>Мульт</b>", "safe title");
-        assert(image.style.backgroundColor === "rgb(0, 0, 0)" && !image.hidden, "background");
+        assert(image.style.backgroundColor === "rgb(18, 52, 86)" && !image.hidden, "background");
         await one.seek(1);
         assert(image.style.backgroundColor === "rgb(255, 255, 255)", "seek");
     }

@@ -1,7 +1,7 @@
 /* Ppaaaaa format codec, shared with Panetix. See FORMAT.md. */
 (function (root) {
     "use strict";
-    const FORMAT_VERSION = "1.2";
+    const FORMAT_VERSION = "1.3";
     const MiB = 1024 * 1024;
     const LIMITS = Object.freeze({archive: 256 * MiB, total: 256 * MiB,
         metadata: 256 * 1024, frame: 32 * MiB, preview: 8 * MiB, count: 5000,
@@ -41,6 +41,7 @@
         assert(supported === FORMAT_VERSION,
             "Версия программы " + program + " не соответствует кодеку " + FORMAT_VERSION);
     }
+    const isBackground = c => typeof c === "string" && c.length === 7 && /^#[0-9a-f]{6}$/.test(c);
     const frameName = i => "frames/" + String(i + 1).padStart(6, "0") + ".png";
     function validateMetadata(m, program) {
         if (program !== undefined) checkProgram(program);
@@ -58,7 +59,8 @@
         assert(integer(m.width, 1, LIMITS.width) && integer(m.height, 1, LIMITS.height), "Недопустимый размер кадров");
         assert(integer(m.frame_count, 1, LIMITS.count), "Недопустимое количество кадров");
         assert(Array.isArray(m.frame_backgrounds) && m.frame_backgrounds.length === m.frame_count &&
-            m.frame_backgrounds.every(c => c === "#000000" || c === "#ffffff"), "Некорректные фоны кадров");
+            m.frame_backgrounds.every(c => m.format_version === "1.3" ? isBackground(c) :
+                c === "#000000" || c === "#ffffff"), "Некорректные фоны кадров");
         return m;
     }
     async function inflate(parts, expected, format) {
@@ -515,7 +517,7 @@
         assert(!("layers" in metadata), "Слои должны храниться отдельно");
         const layered = zip.entries.has("layers.json");
         if (layered) {
-            assert(metadata.format_version === "1.2","Версия без слоёв");
+            assert(["1.2","1.3"].includes(metadata.format_version),"Версия без слоёв");
             metadata.layers = JSON.parse(dec.decode(await zip.get("layers.json")));
             await validateLayers(metadata.layers,metadata);
         }
@@ -776,7 +778,7 @@
         }
     }
 
-    const api = Object.freeze({blends,validateLayers,decodeLossless,checkSound,decodeSound,mix,SoundPlayer,FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,validateFrame,importFile,exportFile,exportGif,fromDataURL,toDataURL,EXTENSIONS,FILE_TYPES,downloadName,download});
+    const api = Object.freeze({isBackground,blends,validateLayers,decodeLossless,checkSound,decodeSound,mix,SoundPlayer,FORMAT_VERSION,LIMITS,checkCompatibility,validateMetadata,validateFrame,importFile,exportFile,exportGif,fromDataURL,toDataURL,EXTENSIONS,FILE_TYPES,downloadName,download});
     root.PpaaaaaFormat = api;
     if (typeof module !== "undefined") module.exports = api;
 })(globalThis);
