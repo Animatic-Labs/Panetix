@@ -76,7 +76,7 @@
         }
 
         get version() { return VERSION; }
-        get apiVersion() { return "1.4"; }
+        get apiVersion() { return "1.5"; }
         get formatVersion() { return PpaaaaaFormat.FORMAT_VERSION; }
         get ready() { return !!this.#listeners; }
         get fps() { return this.#source?.fps ?? 0; }

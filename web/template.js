@@ -6,7 +6,7 @@ const PanetixTemplate = (() => {
 <section class="panetix-player" data-bs-theme="dark">
     <h1 class="h3">Panetix</h1>
     <div id="file-picker">
-        <label for="panetix-file" class="form-label">Открыть мульт (.ppaaaaa или .gif)</label>
+        <label for="panetix-file" class="form-label">Открыть мульт (.ppaaaaa, .gif или .webm)</label>
         <input id="panetix-file" class="form-control mb-3" type="file">
     </div>
     <div class="card">

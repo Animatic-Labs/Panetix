@@ -20,7 +20,7 @@ python scripts/sync_format.py --check --locked
 Автоматические тесты общего формата: `node --test tests/*.cjs`.
 Тесты player.test.cjs проверяют файловый источник, отмену и независимость от HTTP и глобальных данных. stream.test.cjs проверяет кеш, ограничение параллелизма, повторное чтение и таймаут нового движка.
 
-Для проверки рабочего PX API 1.4 нужны установленный Chrome, Python и Playwright. Запустите сценарий из корня Panetix.
+Для проверки рабочего PX API 1.5 нужны установленный Chrome, Python и Playwright. Запустите сценарий из корня Panetix.
 
 ```sh
 python -B tests/browser_player.py
@@ -45,7 +45,7 @@ python -B tests/browser_player.py
 Ручная проверка:
 
 1. Открыть web/index.html без аккаунта и сети.
-2. Открыть .ppaaaaa и .gif из Animate FX. Убедиться, что старые расширения отклоняются. Для автоматической проверки из Ppaaaaa используйте `python cartoons/tests/browser_smoke.py --offline --working --channel chrome` с Pillow и Playwright.
+2. Открыть .ppaaaaa, .gif и .webm из Animate FX. Убедиться, что старые расширения отклоняются. Для автоматической проверки из Ppaaaaa используйте `python cartoons/tests/browser_smoke.py --offline --working --channel chrome` с Pillow и Playwright.
 3. Проверить название, описание, число кадров, разрешение, FPS,
    правильные фоны, паузу, воспроизведение и перемотку.
 4. Открыть другой мульт. Убедиться, что старые кадры не воспроизводятся.
@@ -54,6 +54,8 @@ python -B tests/browser_player.py
 6. Проверить DevTools Network: файл не отправляется по сети.
 7. Повторить интеграционную проверку на странице Ppaaaaa /panetix/
    и на странице опубликованного мульта.
+
+Из корня соседнего AnimateFX запустите `python tests/browser_webm.py` для совместного теста импорта WebM в AFX и PX.
 
 ## Проверка озвучки 1.1
 

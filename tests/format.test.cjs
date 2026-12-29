@@ -40,13 +40,14 @@ test("round trip preserves frames and metadata",async()=>{
     assert.deepEqual(result.metadata,meta);
     assert.deepEqual(Buffer.from(await result.frames[0].arrayBuffer()),png);
 });
-test("only .ppaaaaa archives and .gif animations are accepted",async()=>{
+test("only .ppaaaaa archives, .gif and .webm animations are accepted",async()=>{
     const archive=await f.exportFile(meta,input(),meta.editor);
     assert.equal(f.downloadName("Мульт"),"Мульт.ppaaaaa");
-    assert.deepEqual(f.FILE_TYPES,[".ppaaaaa",".gif"]);
+    assert.deepEqual(f.FILE_TYPES,[".ppaaaaa",".gif",".webm"]);
     assert.equal(f.downloadName("Мульт",".gif"),"Мульт.gif");
-    for (const ext of [".2p5a",".tpfa",".pp5a",".ppfa",".zip",".gif"]) {
-        if (ext !== ".gif") assert.throws(()=>f.downloadName("Мульт",ext));
+    assert.equal(f.downloadName("Мульт",".webm"),"Мульт.webm");
+    for (const ext of [".2p5a",".tpfa",".pp5a",".ppfa",".zip",".gif",".webm"]) {
+        if (![".gif",".webm"].includes(ext)) assert.throws(()=>f.downloadName("Мульт",ext));
         await assert.rejects(f.importFile(new File([archive],"old"+ext)));
     }
     assert.throws(()=>f.downloadName("Мульт",".zip"));

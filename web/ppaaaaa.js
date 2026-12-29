@@ -384,6 +384,191 @@
             frame_count:frames.length,frame_backgrounds:frames.map(() => "#ffffff")},frames};
     }
 
+    // Validate the EBML document type and read track descriptors. The browser
+    // performs the actual decoding (VP8, VP9 or AV1 as supported).
+    function webmTracks(data) {
+        const invalid = "Повреждён WebM";
+        let pos = 0;
+        function vint(end, id = false) {
+            assert(pos < end && data[pos], invalid);
+            let mask = 128, n = 1;
+            while (!(data[pos] & mask)) { mask >>= 1; n++; }
+            assert(pos + n <= end && (!id || n <= 4), invalid);
+            let value = data[pos++] & (id ? 255 : mask - 1);
+            let unknown = !id && value === mask - 1;
+            for (let i = 1; i < n; i++) {
+                unknown = unknown && data[pos] === 255;
+                value = value * 256 + data[pos++];
+            }
+            assert(unknown || Number.isSafeInteger(value), invalid);
+            return unknown ? null : value;
+        }
+        function element(end) {
+            const id = vint(end, true), size = vint(end);
+            const stop = size === null ? end : pos + size;
+            assert(stop <= end, invalid);
+            return {id, stop, unknown:size === null};
+        }
+        function children(end, visit) {
+            while (pos < end) {
+                const item = element(end);
+                assert(!item.unknown, invalid);
+                visit(item.id, item.stop);
+                pos = item.stop;
+            }
+        }
+        function uint(end) {
+            assert(end - pos <= 8 && end > pos, invalid);
+            let value = 0;
+            while (pos < end) value = value * 256 + data[pos++];
+            return value;
+        }
+        const header = element(data.length);
+        assert(header.id === 0x1a45dfa3 && !header.unknown, invalid);
+        let type;
+        children(header.stop, (id,end) => {
+            if (id === 0x4282) type = dec.decode(data.subarray(pos,end));
+        });
+        assert(type === "webm", invalid);
+        const segment = element(data.length);
+        assert(segment.id === 0x18538067, invalid);
+        let video = false, audio = false, fps;
+        while (pos < segment.stop) {
+            const item = element(segment.stop);
+            assert(!item.unknown, invalid);
+            if (item.id === 0x1654ae6b) {
+                children(item.stop, (id,end) => {
+                    if (id !== 0xae) return;
+                    let kind, duration;
+                    children(end, (key,stop) => {
+                        if (key === 0x83) kind = uint(stop);
+                        if (key === 0x23e383) duration = uint(stop);
+                    });
+                    if (kind === 1 && !video) {
+                        video = true;
+                        if (duration > 0) fps = Math.round(1e9 / duration);
+                    }
+                    if (kind === 2) audio = true;
+                });
+                break;
+            }
+            pos = item.stop;
+        }
+        assert(video, invalid);
+        return {audio, fps};
+    }
+
+    function videoEvent(video, event, signal, action) {
+        signal?.throwIfAborted();
+        return new Promise((resolve, reject) => {
+            const finish = error => {
+                clearTimeout(timer);
+                video.removeEventListener(event, ready);
+                video.removeEventListener("error", failed);
+                signal?.removeEventListener("abort", cancel);
+                error ? reject(error) : resolve();
+            };
+            const ready = () => finish();
+            const failed = () => finish(Error("Не удалось декодировать WebM"));
+            const cancel = () => finish(signal.reason);
+            const timer = setTimeout(failed, 15000);
+            video.addEventListener(event, ready, {once:true});
+            video.addEventListener("error", failed, {once:true});
+            signal?.addEventListener("abort", cancel, {once:true});
+            try { action(); } catch (error) { finish(error); }
+        });
+    }
+
+    // Keep an audio-only PCM file when it fits the existing sound budget.
+    // A longer compressed track can still use the original WebM if it fits.
+    function webmSoundFile(audio, file) {
+        const channels = audio.numberOfChannels, size = audio.length * channels * 2;
+        if (size + 44 > 64 * MiB) {
+            assert(file.size <= 64 * MiB, "Превышен лимит звука WebM");
+            return file;
+        }
+        const raw = new ArrayBuffer(size + 44), data = new DataView(raw);
+        const tag = (at, text) => new Uint8Array(raw,at,text.length).set(enc.encode(text));
+        tag(0,"RIFF"); data.setUint32(4,size+36,true);
+        tag(8,"WAVEfmt "); data.setUint32(16,16,true);
+        data.setUint16(20,1,true); data.setUint16(22,channels,true);
+        data.setUint32(24,audio.sampleRate,true);
+        data.setUint32(28,audio.sampleRate*channels*2,true);
+        data.setUint16(32,channels*2,true); data.setUint16(34,16,true);
+        tag(36,"data"); data.setUint32(40,size,true);
+        const samples = Array.from({length:channels},(_,i)=>audio.getChannelData(i));
+        for (let i=0; i<audio.length; i++) {
+            for (let c=0; c<channels; c++) {
+                const sample = Math.max(-1,Math.min(1,samples[c][i]));
+                data.setInt16(44+2*(i*channels+c),sample*(sample<0?32768:32767),true);
+            }
+        }
+        return new Blob([raw],{type:"audio/wav"});
+    }
+
+    async function importWebM(file, options) {
+        const {signal, maxFps = 30, maxFrames = LIMITS.count} = options;
+        signal?.throwIfAborted();
+        const raw = await file.arrayBuffer();
+        const tracks = webmTracks(new Uint8Array(raw));
+        signal?.throwIfAborted();
+        const video = document.createElement("video");
+        const url = URL.createObjectURL(new Blob([file], {type:"video/webm"}));
+        video.preload = "auto";
+        video.muted = true;
+        try {
+            await videoEvent(video,"loadeddata",signal,() => { video.src = url; });
+            const width = video.videoWidth, height = video.videoHeight;
+            assert(width && height && width <= LIMITS.width && height <= LIMITS.height,
+                "Превышен лимит размера WebM");
+            if (!Number.isFinite(video.duration))
+                await videoEvent(video,"seeked",signal,() => { video.currentTime = LIMITS.count + 1; });
+            const duration = video.duration;
+            assert(Number.isFinite(duration) && duration > 0, "Неизвестная длительность WebM");
+            const fps = Math.min(30,maxFps,Math.max(1,tracks.fps || 30));
+            const count = Math.max(1,Math.round(duration * fps));
+            assert(count <= Math.min(maxFrames,LIMITS.count) && count * width * height <= GIF_PIXELS,
+                "Превышен лимит кадров WebM");
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            const frames = [];
+            let total = 0;
+            for (let i = 0; i < count; i++) {
+                signal?.throwIfAborted();
+                const time = Math.min((i + .5) / fps, duration - Math.min(.001,duration / 2));
+                if (Math.abs(video.currentTime - time) > 1e-6)
+                    await videoEvent(video,"seeked",signal,() => { video.currentTime = time; });
+                ctx.clearRect(0,0,width,height);
+                ctx.drawImage(video,0,0);
+                const png = await new Promise(resolve => canvas.toBlob(resolve,"image/png"));
+                assert(png && png.size <= LIMITS.frame && (total += png.size) <= LIMITS.total,
+                    "Превышен лимит кадров WebM");
+                frames.push(png);
+            }
+            const title = file.name.slice(0,-5).trim().slice(0,100) || "WebM";
+            const metadata = {width,height,title,description:"",tags:[],fps,
+                frame_count:count,frame_backgrounds:frames.map(() => "#ffffff")};
+            if (tracks.audio) {
+                assert(duration <= 900, "Превышен лимит звука WebM");
+                const decoder = new OfflineAudioContext(2,1,44100);
+                const audio = await decoder.decodeAudioData(raw);
+                signal?.throwIfAborted();
+                assert(audio.numberOfChannels <= 2 && audio.duration <= 900,
+                    "Превышен лимит звука WebM");
+                const length = Math.min(audio.duration,count/fps);
+                metadata.sound = checkSound({mode:"loop",files:[webmSoundFile(audio,file)],clips:[{file:0,track:0,
+                    at:0,start:0,length,volume:1,muted:false,fadeIn:0,fadeOut:0}]});
+            }
+            return {metadata,frames};
+        } finally {
+            video.removeAttribute("src");
+            video.load();
+            URL.revokeObjectURL(url);
+        }
+    }
+
     // Exact local palette for flat drawings. For richer frames use the
     // average colour in each occupied 3:3:2 RGB bucket.
     function indexGif(rgba) {
@@ -496,6 +681,7 @@
         if (typeof file.name === "string") {
             const name = file.name.toLowerCase();
             if (name.endsWith(".gif")) return importGif(file, options);
+            if (name.endsWith(".webm")) return importWebM(file, options);
             assert(name.endsWith(".ppaaaaa"), "Неподдерживаемое расширение файла");
         }
         const zip = await readZip(file);
@@ -649,9 +835,9 @@
         });
     }
     const EXTENSIONS = Object.freeze([".ppaaaaa"]);
-    const FILE_TYPES = Object.freeze([...EXTENSIONS, ".gif"]);
+    const FILE_TYPES = Object.freeze([...EXTENSIONS, ".gif", ".webm"]);
     function downloadName(title, extension = EXTENSIONS[0]) {
-        assert(extension === ".webm" || FILE_TYPES.includes(extension), "Неподдерживаемое расширение файла");
+        assert(FILE_TYPES.includes(extension), "Неподдерживаемое расширение файла");
         return (title.replace(/[\\/:*?"<>|\x00-\x1f]/g,"_").slice(0,100)||"cartoon")+extension;
     }
     function download(blob,title,extension) {

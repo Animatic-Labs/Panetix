@@ -1,4 +1,4 @@
-/* PX API 1.4. No DOM or network dependency in the frame stream. */
+/* PX API 1.5. No DOM or network dependency in the frame stream. */
 const PanetixEngine = (() => {
     "use strict";
     const VERSION = "1.3.0";
