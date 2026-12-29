@@ -1,7 +1,7 @@
-/* PX API 1.2. No DOM or network dependency in the frame stream. */
+/* PX API 1.5. No DOM or network dependency in the frame stream. */
 const PanetixEngine = (() => {
     "use strict";
-    const VERSION = "1.2.0";
+    const VERSION = "1.3.0";
     const failure = code => Object.assign(new Error(code), {code});
     const abort = () => new DOMException("Отменено", "AbortError");
 
@@ -46,7 +46,7 @@ const PanetixEngine = (() => {
         const {image, background} = frame ?? {};
         const invalid = () => { throw failure("FRAME_LOAD_FAILED"); };
         if (!(image instanceof Blob) || image.type !== "image/png" || image.size < 45 ||
-            !["#000000","#ffffff"].includes(background)) invalid();
+            !PpaaaaaFormat.isBackground(background)) invalid();
         if (image.size > PpaaaaaFormat.LIMITS.frame) throw failure("LIMIT_EXCEEDED");
         const data = new DataView(await image.arrayBuffer());
         if (data.getUint32(0) !== 0x89504e47 || data.getUint32(4) !== 0x0d0a1a0a ||

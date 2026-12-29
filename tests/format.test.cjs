@@ -3,9 +3,9 @@ const assert = require("node:assert/strict");
 const {deflateRawSync} = require("node:zlib");
 const f = require("../web/ppaaaaa.js");
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64");
-const meta = {format_version:"1.2",editor:{name:"Test editor",version:"1.2.37"},
+const meta = {format_version:"1.3",editor:{name:"Test editor",version:"1.3.37"},
     title:"Тест",description:"<script>",tags:["кот"],fps:12,width:1,height:1,
-    frame_count:2,frame_backgrounds:["#000000","#ffffff"]};
+    frame_count:2,frame_backgrounds:["#123456","#ffffff"]};
 const input = () => [new Blob([png]),new Blob([png])];
 const crc = bytes => {
     let c=0xffffffff;
@@ -40,13 +40,14 @@ test("round trip preserves frames and metadata",async()=>{
     assert.deepEqual(result.metadata,meta);
     assert.deepEqual(Buffer.from(await result.frames[0].arrayBuffer()),png);
 });
-test("only .ppaaaaa archives and .gif animations are accepted",async()=>{
+test("only .ppaaaaa archives, .gif and .webm animations are accepted",async()=>{
     const archive=await f.exportFile(meta,input(),meta.editor);
     assert.equal(f.downloadName("Мульт"),"Мульт.ppaaaaa");
-    assert.deepEqual(f.FILE_TYPES,[".ppaaaaa",".gif"]);
+    assert.deepEqual(f.FILE_TYPES,[".ppaaaaa",".gif",".webm"]);
     assert.equal(f.downloadName("Мульт",".gif"),"Мульт.gif");
-    for (const ext of [".2p5a",".tpfa",".pp5a",".ppfa",".zip",".gif"]) {
-        if (ext !== ".gif") assert.throws(()=>f.downloadName("Мульт",ext));
+    assert.equal(f.downloadName("Мульт",".webm"),"Мульт.webm");
+    for (const ext of [".2p5a",".tpfa",".pp5a",".ppfa",".zip",".gif",".webm"]) {
+        if (![".gif",".webm"].includes(ext)) assert.throws(()=>f.downloadName("Мульт",ext));
         await assert.rejects(f.importFile(new File([archive],"old"+ext)));
     }
     assert.throws(()=>f.downloadName("Мульт",".zip"));
@@ -71,13 +72,13 @@ test("version matrix",()=>{
     for(const m of ["1","1.0.0","01.0","1.-1",null]) assert.throws(()=>f.checkCompatibility(m));
 });
 test("version mismatch rejected before decoding", async()=>{
-    const newer=new Blob([zip(files({...meta,format_version:"1.3",editor:{name:"Test",version:"1.3.0"}}))]);
-    await assert.rejects(f.importFile(newer,"1.2.81"),/1\.3.*1\.2\.81/);
-    await assert.rejects(f.importFile(newer),/1\.3.*1\.2/);
-    await assert.rejects(f.importFile(newer,"1.3.0"),/кодеку/);
+    const newer=new Blob([zip(files({...meta,format_version:"1.4",editor:{name:"Test",version:"1.4.0"}}))]);
+    await assert.rejects(f.importFile(newer,"1.3.81"),/1\.4.*1\.3\.81/);
+    await assert.rejects(f.importFile(newer),/1\.4.*1\.3/);
+    await assert.rejects(f.importFile(newer,"1.4.0"),/кодеку/);
 });
 test("the codec owns only the format and the caller supplies the writer", async()=>{
-    assert.equal(f.FORMAT_VERSION,"1.2");
+    assert.equal(f.FORMAT_VERSION,"1.3");
     assert.equal("VERSION" in f,false);
     await assert.rejects(f.exportFile(meta,input()));
     for (const version of ["1.0","1.0.01","1.0.0","2.0.0",null,undefined]) {
@@ -85,12 +86,12 @@ test("the codec owns only the format and the caller supplies the writer", async(
         await assert.rejects(f.exportFile(meta,input(),editor));
         await assert.rejects(f.importFile(new Blob([zip(files({...meta,editor}))])));
     }
-    for (const version of ["1.2.0","1.2.99"]) {
+    for (const version of ["1.3.0","1.3.99"]) {
         const editor={name:"Other writer",version};
         const archive=await f.exportFile(meta,input(),editor);
-        const result=await f.importFile(archive,"1.2.5");
+        const result=await f.importFile(archive,"1.3.5");
         assert.deepEqual(result.metadata.editor,editor);
-        assert.equal(result.metadata.format_version,"1.2");
+        assert.equal(result.metadata.format_version,"1.3");
     }
 });
 test("metadata bounds",()=>{
@@ -98,6 +99,14 @@ test("metadata bounds",()=>{
         {frame_count:0},{frame_backgrounds:["red","#ffffff"]},{frame_backgrounds:[]},
         {tags:"tag"},{title:""},{editor:{name:"Animate FX",version:"1.0.0"}}])
         assert.throws(()=>f.validateMetadata({...meta,...bad}));
+});
+test("RGB backgrounds are valid only in format 1.3", async()=>{
+    for (const invalid of ["red","#fff","#12345678","#AABBCC",null,42])
+        assert.throws(()=>f.validateMetadata({...meta,frame_backgrounds:[invalid,"#ffffff"]}));
+    const old = {...meta,format_version:"1.2",editor:{name:"Test",version:"1.2.0"}};
+    await assert.rejects(f.importFile(new Blob([zip(files(old))])));
+    old.frame_backgrounds = ["#000000","#ffffff"];
+    assert.deepEqual((await f.importFile(new Blob([zip(files(old))]))).metadata,old);
 });
 test("traversal, duplicate, extra, missing frame",async()=>{
     for(const entries of [
@@ -161,8 +170,8 @@ test("checked PNG stays owned by the codec unless explicitly taken", async t => 
     assert.equal(closed.length, 3);
 });
 
-test("1.2 keeps layer pixels, validates rows and reads flattened 1.1", async()=>{
-    const old = {...meta,format_version:"1.1",editor:{name:"Test",version:"1.1.0"}};
+test("1.3 keeps layer pixels, validates rows and reads flattened 1.1", async()=>{
+    const old = {...meta,format_version:"1.1",editor:{name:"Test",version:"1.1.0"},frame_backgrounds:["#000000","#ffffff"]};
     assert.equal((await f.importFile(new Blob([zip(files(old))]))).frames.length,2);
     const layer = {name:"Ink",visible:true,locked:false,opacity:70,blend:"multiply"};
     const url = "data:image/png;base64,"+png.toString("base64");
@@ -174,14 +183,14 @@ test("1.2 keeps layer pixels, validates rows and reads flattened 1.1", async()=>
         await assert.rejects(f.validateLayers({...layers,...bad},meta));
     }
 });
-test("1.0 remains readable and 1.2 sound round trips", async()=>{
-    const old={...meta,format_version:"1.0",editor:{name:"Test",version:"1.0.4"}};
-    const legacy=await f.importFile(new Blob([zip(files(old))]),"1.2.0");
+test("1.0 remains readable and 1.3 sound round trips", async()=>{
+    const old={...meta,format_version:"1.0",editor:{name:"Test",version:"1.0.4"},frame_backgrounds:["#000000","#ffffff"]};
+    const legacy=await f.importFile(new Blob([zip(files(old))]),"1.3.0");
     assert.equal(legacy.frames.length,2);
     const clip={track:0,file:0,volume:1,muted:false,at:0,start:0,length:1,fadeIn:0,fadeOut:0};
     const sound={mode:"music",files:[new Blob(["test"])],clips:[clip]};
     const archive=await f.exportFile({...meta,sound},input(),meta.editor);
-    const result=await f.importFile(archive,"1.2.0");
+    const result=await f.importFile(archive,"1.3.0");
     assert.deepEqual(result.metadata.sound.clips,[clip]);
     assert.equal(await result.metadata.sound.files[0].text(),"test");
     for (const change of [{file:1},{at:-1},{volume:Infinity},{length:901},{track:16},{fadeOut:2}])

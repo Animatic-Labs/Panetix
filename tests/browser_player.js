@@ -20,7 +20,7 @@ async () => {
     URL.createObjectURL = blob => { const url = create(blob); live.add(url); return url; };
     URL.revokeObjectURL = url => { live.delete(url); revoke(url); };
     assert(!document.getElementById("frame-display") && root.mode === "open", "shadow");
-    assert(one.apiVersion === "1.3" && one.formatVersion === "1.2", "version");
+    assert(one.apiVersion === "1.5" && one.formatVersion === "1.3", "version");
     const stats = document.createElement("span");
     stats.slot = "statistics";
     one.append(stats);
@@ -45,8 +45,8 @@ async () => {
     const src = {width:1, height:1, frameCount:2, fps:20, async getFrame() { return frame; }};
     const archive = await PpaaaaaFormat.exportFile({
         title:"<b>Мульт</b>", description:"Текст", tags:[], fps:20, width:1, height:1,
-        frame_backgrounds:["#000000","#ffffff"]
-    }, [blob,blob], {name:"Test", version:"1.2.0"});
+        frame_backgrounds:["#123456","#ffffff"]
+    }, [blob,blob], {name:"Test", version:"1.3.0"});
     const once = (target, type) => new Promise(resolve => target.addEventListener(type, resolve, {once:true}));
     for (const ext of PpaaaaaFormat.EXTENSIONS) {
         const dt = new DataTransfer();
@@ -58,7 +58,7 @@ async () => {
         assert(event.composed && event.bubbles && !event.cancelable, "event");
         assert(one.currentFrame === 0 && one.frameCount === 2 && !one.playing, ext);
         assert(root.getElementById("panetix-title").textContent === "<b>Мульт</b>", "safe title");
-        assert(image.style.backgroundColor === "rgb(0, 0, 0)" && !image.hidden, "background");
+        assert(image.style.backgroundColor === "rgb(18, 52, 86)" && !image.hidden, "background");
         await one.seek(1);
         assert(image.style.backgroundColor === "rgb(255, 255, 255)", "seek");
     }
@@ -96,9 +96,19 @@ async () => {
     one.style.removeProperty("width");
     assert(image.offsetWidth === image.offsetHeight, "square frame");
     if (document.fullscreenEnabled) {
+        const entered = once(document, "fullscreenchange");
         await one.requestFullscreen();
+        await entered;
         const controls = root.getElementById("controls");
+        const fullscreen = root.getElementById("px-fullscreen");
         const visible = () => getComputedStyle(controls).opacity === "1";
+        const exitClickable = () => {
+            const box = fullscreen.getBoundingClientRect();
+            return fullscreen.contains(root.elementFromPoint(
+                box.x + box.width / 2, box.y + box.height / 2
+            ));
+        };
+        assert(visible() && exitClickable(), "controls on fullscreen entry");
         const size = Math.min(innerWidth, innerHeight);
         assert(image.offsetWidth === size && image.offsetHeight === size, "fullscreen fit");
         assert(getComputedStyle(root.querySelector(".card")).backgroundColor === "rgb(0, 0, 0)", "black bars");
@@ -106,9 +116,9 @@ async () => {
         one.dispatchEvent(new PointerEvent("pointermove"));
         assert(visible(), "mouse controls");
         await new Promise(resolve => setTimeout(resolve, 2100));
-        assert(!visible() && image.offsetHeight === size, "idle controls");
+        assert(!visible() && !exitClickable() && image.offsetHeight === size, "idle controls");
         one.dispatchEvent(new PointerEvent("pointerdown", {pointerType:"touch"}));
-        assert(visible(), "touch controls");
+        assert(visible() && exitClickable(), "touch controls");
         await document.exitFullscreen();
         assert(visible(), "controls after exit");
     }

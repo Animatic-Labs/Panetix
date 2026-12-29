@@ -76,7 +76,7 @@
         }
 
         get version() { return VERSION; }
-        get apiVersion() { return "1.3"; }
+        get apiVersion() { return "1.5"; }
         get formatVersion() { return PpaaaaaFormat.FORMAT_VERSION; }
         get ready() { return !!this.#listeners; }
         get fps() { return this.#source?.fps ?? 0; }
@@ -220,8 +220,9 @@
             }
             options.signal.addEventListener("abort", hide, {once:true});
             const updateFullscreen = () => {
-                hide();
                 const active = document.fullscreenElement === this;
+                if (active) reveal();
+                else hide();
                 const group = this.shadowRoot.getElementById("sound-controls");
                 const target = panel.querySelector(active ? ".card" : "#controls");
                 if (group.parentElement!==target) {
