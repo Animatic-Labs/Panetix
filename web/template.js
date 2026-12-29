@@ -44,10 +44,7 @@ const PanetixTemplate = (() => {
         <div class="px-meta">
             <small>Panetix <span id="px-version"></span></small>
             <slot name="statistics"></slot>
-            <button type="button" id="px-fullscreen" hidden>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="2" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
-            </button>
+            <button type="button" id="px-fullscreen" hidden></button>
         </div>
     </div>
     <div id="px-notice" role="status"></div>
