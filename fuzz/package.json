@@ -1,0 +1,14 @@
+{
+  "name": "panetix-fuzz",
+  "private": true,
+  "description": "Jazzer.js targets for the shared .ppaaaaa codec",
+  "scripts": {
+    "seeds": "node make-seeds.cjs",
+    "fuzz:format": "node make-seeds.cjs && jazzer format-target.cjs format-corpus format-seeds -- -max_total_time=300 -timeout=10",
+    "fuzz:metadata": "node make-seeds.cjs && jazzer metadata-target.cjs metadata-corpus metadata-seeds -- -max_total_time=300 -timeout=10",
+    "fuzz": "npm run fuzz:format && npm run fuzz:metadata"
+  },
+  "devDependencies": {
+    "@jazzer.js/core": "4.0.0"
+  }
+}

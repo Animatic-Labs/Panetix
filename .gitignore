@@ -4,5 +4,17 @@
 *.pp5a
 *.ppfa
 node_modules/
+
+# Фаззинг (fuzz/README.md): корпуса и артефакты не коммитим
+fuzz/format-corpus/
+fuzz/metadata-corpus/
+fuzz/format-seeds/
+fuzz/metadata-seeds/
+fuzz/crash-*
+fuzz/timeout-*
+fuzz/oom-*
+fuzz/leak-*
+fuzz/slow-unit-*
+fuzz/coverage/
 __pycache__/
 *.pyc
