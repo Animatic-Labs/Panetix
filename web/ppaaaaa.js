@@ -738,6 +738,7 @@
         return {metadata,frames};
     }
     async function decodeLossless(bytes,width,height) {
+        assert(bytes.length >= 25,"Неверный WebP Lossless");
         const d = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
         const size = d.getUint32(16,true), bits = d.getUint32(21,true);
         assert(d.getUint32(0)===0x52494646 && d.getUint32(4,true)===bytes.length-8 &&

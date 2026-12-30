@@ -197,4 +197,5 @@ test("1.0 remains readable and 1.3 sound round trips", async()=>{
         assert.throws(()=>f.checkSound({...sound,clips:[{...clip,...change}]}));
     assert.throws(()=>f.checkSound({...sound,clips:Array(129).fill(clip)}));
     await assert.rejects(f.decodeLossless(new Uint8Array(30),2,2));
+    await assert.rejects(f.decodeLossless(new Uint8Array(1),1,1));
 });
