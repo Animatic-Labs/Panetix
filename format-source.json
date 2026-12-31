@@ -3,9 +3,9 @@
   "source": "Animatic-Labs/AnimateFX",
   "format": "1.3",
   "kind": "commit",
-  "commit": "1731197ba23be4cbd6a9c511056856d1c8931f4bffbc691db907893e7c5a8e90",
+  "commit": "9bbd765d019d26fb1d701aaf67ac61424d698db1a47d6ffd2bea5a50fa026f93",
   "sha256": {
-    "web/ppaaaaa.js": "7b10bc95da3d8b1a1dd580748129bd2411fee7a699ab5a8cab019fc8a672e50d",
-    "tests/format.test.cjs": "fca36a14c313f0b1bdba0118af627611348968d1402caa2ad252c7539b82ebe1"
+    "web/ppaaaaa.js": "1ebc0700e513df343f8fdb6ef17efe6e740bb2f0aa7c093e41dda09abda4fd7f",
+    "tests/format.test.cjs": "9a97945b3d34e14ce3fe23ac6d10e1c983eb230f47c96f0e3b4b873e461c20fd"
   }
 }
